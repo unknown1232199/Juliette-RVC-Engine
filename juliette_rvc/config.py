@@ -9,9 +9,6 @@ class Settings:
     data_dir: Path
     audio_cpp_bin: Path
     rvc_base_model: Path
-    rvc_backend: str
-    applio_root: Path
-    applio_python: str
     max_upload_bytes: int
     max_audio_seconds: int
     queue_size: int
@@ -21,6 +18,9 @@ class Settings:
     max_import_files: int
     tls_certfile: str | None
     tls_keyfile: str | None
+    rvc_backend: str = "audiocpp"
+    applio_root: Path = Path("/opt/Applio")
+    applio_python: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
