@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
+import os
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -10,7 +13,7 @@ from .backend import AudioCppBackend
 from .catalog import ModelCatalog
 from .config import Settings
 from .queue import ConversionQueue
-from .validation import validate_wav
+from .validation import sha256_file, validate_wav
 
 
 def create_app(settings: Settings | None = None, backend=None, catalog=None) -> FastAPI:
@@ -50,6 +53,51 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
     @app.get("/v1/models", dependencies=[Depends(require_api_key)])
     async def models():
         return {"data": catalog.list_models()}
+
+    @app.get("/v1/models/{model_id}/readiness", dependencies=[Depends(require_api_key)])
+    async def model_readiness(model_id: str):
+        model = catalog.get(model_id)
+        if model is None:
+            raise HTTPException(status_code=404, detail="model not found")
+
+        checkpoint_value = model.get("checkpoint_path")
+        checkpoint = Path(checkpoint_value) if checkpoint_value else None
+        checkpoint_exists = bool(checkpoint and checkpoint.is_file())
+        expected_hash = model.get("checkpoint_sha256")
+        hash_matches = False
+        if checkpoint_exists and expected_hash:
+            try:
+                actual_hash = await asyncio.to_thread(sha256_file, checkpoint)
+                hash_matches = actual_hash == expected_hash
+            except OSError:
+                hash_matches = False
+
+        binary_exists = settings.audio_cpp_bin.is_file()
+        binary_executable = binary_exists and os.access(settings.audio_cpp_bin, os.X_OK)
+        base_model_exists = settings.rvc_base_model.is_file()
+        checks = {
+            "model_active": bool(model.get("active", False)),
+            "audio_cpp_binary_exists": binary_exists,
+            "audio_cpp_binary_executable": binary_executable,
+            "rvc_base_model_exists": base_model_exists,
+            "checkpoint_exists": checkpoint_exists,
+            "checkpoint_hash_matches": hash_matches,
+        }
+        blockers = [name for name, passed in checks.items() if not passed]
+        verification = model.get("verification") or {}
+        tensor_inspection = (model.get("checkpoint_inspection") or {}).get("tensor_inspection") or {}
+        conversion_verified = bool(verification.get("conversion_verified", False))
+        return {
+            "model_id": model_id,
+            "ready_to_attempt": not blockers,
+            "checks": checks,
+            "blockers": blockers,
+            "inspection_level": tensor_inspection.get("inspection_level", "unavailable"),
+            "conversion_verified": conversion_verified,
+            "inference_compatibility": "verified" if conversion_verified else "unverified",
+            "index_validation": model.get("index_validation", "not_present"),
+            "note": "ready_to_attempt means local prerequisites passed; it does not guarantee model-loader acceptance or successful WAV conversion.",
+        }
 
     @app.put("/v1/models/{model_id}/activate", dependencies=[Depends(require_api_key)])
     async def activate(model_id: str):
