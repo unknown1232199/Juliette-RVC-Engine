@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import hmac
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import Response
+
+from .backend import AudioCppBackend
+from .catalog import ModelCatalog
+from .config import Settings
+from .queue import ConversionQueue
+from .validation import validate_wav
+
+
+def create_app(settings: Settings | None = None, backend=None, catalog=None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    catalog = catalog or ModelCatalog(settings.data_dir / "catalog.json")
+    backend = backend or AudioCppBackend(
+        settings.audio_cpp_bin, settings.rvc_base_model, settings.worker_timeout_seconds,
+        settings.max_upload_bytes, settings.max_audio_seconds,
+    )
+    queue = ConversionQueue(backend, maxsize=settings.queue_size)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        await queue.start()
+        yield
+        await queue.close()
+
+    app = FastAPI(title="Juliette RVC Engine", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.catalog = catalog
+    app.state.queue = queue
+
+    async def require_api_key(x_api_key: str | None = Header(default=None)):
+        if not settings.api_key:
+            raise HTTPException(status_code=503, detail="API key is not configured")
+        if not x_api_key or not hmac.compare_digest(x_api_key, settings.api_key):
+            raise HTTPException(status_code=401, detail="invalid API key")
+
+    @app.get("/health")
+    async def health():
+        return {"status": "ok", "queue_depth": queue.queue.qsize(), "backend": "audio.cpp-cpu"}
+
+    @app.get("/v1/models", dependencies=[Depends(require_api_key)])
+    async def models():
+        return {"data": catalog.list_models()}
+
+    @app.put("/v1/models/{model_id}/activate", dependencies=[Depends(require_api_key)])
+    async def activate(model_id: str):
+        model = catalog.activate(model_id)
+        if model is None:
+            raise HTTPException(status_code=404, detail="model not found")
+        return {"data": model}
+
+    @app.put("/v1/models/{model_id}/deactivate", dependencies=[Depends(require_api_key)])
+    async def deactivate(model_id: str):
+        model = catalog.deactivate(model_id)
+        if model is None:
+            raise HTTPException(status_code=404, detail="model not found")
+        return {"data": model}
+
+    @app.post("/v1/rvc/convert", dependencies=[Depends(require_api_key)])
+    async def convert(
+        model_id: str = Form(...),
+        file: UploadFile = File(...),
+        semitone_shift: int = Form(0),
+        retrieval_blend: float = Form(0.0),
+    ):
+        if not -24 <= semitone_shift <= 24:
+            raise HTTPException(status_code=422, detail="semitone_shift must be between -24 and 24")
+        if not 0.0 <= retrieval_blend <= 1.0:
+            raise HTTPException(status_code=422, detail="retrieval_blend must be between 0 and 1")
+        model = catalog.get(model_id)
+        if model is None:
+            raise HTTPException(status_code=404, detail="model not found")
+        if not model.get("active", False):
+            raise HTTPException(status_code=409, detail="model is inactive; activate it explicitly first")
+        wav_bytes = await file.read(settings.max_upload_bytes + 1)
+        try:
+            validate_wav(wav_bytes, settings.max_upload_bytes, settings.max_audio_seconds)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        try:
+            result = await queue.submit(model, wav_bytes, semitone_shift, retrieval_blend)
+        except RuntimeError as exc:
+            if "queue is full" in str(exc):
+                raise HTTPException(status_code=429, detail=str(exc)) from exc
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return Response(content=result, media_type="audio/wav", headers={"Content-Disposition": "attachment; filename=converted.wav"})
+
+    return app
+
+
+app = create_app()
