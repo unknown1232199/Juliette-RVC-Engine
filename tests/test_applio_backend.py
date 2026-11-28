@@ -96,7 +96,7 @@ with wave.open(out, "wb") as wav:
 
     assert result.startswith(b"RIFF")
     args = args_file.read_text(encoding="utf-8").splitlines()
-    pairs = dict(zip(args[::2], args[1::2]))
+    pairs = {args[i]: args[i + 1] for i in range(len(args) - 1) if args[i].startswith("--")}
     assert pairs["--pitch"] == "-2"
     assert pairs["--sid"] == "2"
     assert pairs["--volume-envelope"] == "0.800"
