@@ -1,0 +1,38 @@
+from dataclasses import dataclass
+import os
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Settings:
+    api_key: str
+    data_dir: Path
+    audio_cpp_bin: Path
+    rvc_base_model: Path
+    max_upload_bytes: int
+    max_audio_seconds: int
+    queue_size: int
+    worker_timeout_seconds: int
+    max_model_file_bytes: int
+    max_import_total_bytes: int
+    max_import_files: int
+    tls_certfile: str | None
+    tls_keyfile: str | None
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        return cls(
+            api_key=os.getenv("JULIETTE_API_KEY", ""),
+            data_dir=Path(os.getenv("JULIETTE_DATA_DIR", "/data")),
+            audio_cpp_bin=Path(os.getenv("AUDIOCPP_BIN", "/opt/audio.cpp/build/bin/audiocpp_cli")),
+            rvc_base_model=Path(os.getenv("RVC_BASE_MODEL", "/models/RVC-GGUF/rvc-f16.gguf")),
+            max_upload_bytes=int(os.getenv("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024))),
+            max_audio_seconds=int(os.getenv("MAX_AUDIO_SECONDS", "120")),
+            queue_size=int(os.getenv("CONVERSION_QUEUE_SIZE", "4")),
+            worker_timeout_seconds=int(os.getenv("CONVERSION_TIMEOUT_SECONDS", "180")),
+            max_model_file_bytes=int(os.getenv("MAX_MODEL_FILE_BYTES", str(2 * 1024 * 1024 * 1024))),
+            max_import_total_bytes=int(os.getenv("MAX_IMPORT_TOTAL_BYTES", str(8 * 1024 * 1024 * 1024))),
+            max_import_files=int(os.getenv("MAX_IMPORT_FILES", "100")),
+            tls_certfile=os.getenv("TLS_CERTFILE") or None,
+            tls_keyfile=os.getenv("TLS_KEYFILE") or None,
+        )
