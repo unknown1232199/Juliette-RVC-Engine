@@ -17,7 +17,7 @@ def wav_bytes():
         wav.setnchannels(1)
         wav.setsampwidth(2)
         wav.setframerate(16000)
-        wav.writeframes(b"\\x00\\x00" * 1600)
+        wav.writeframes(b"\x00\x00" * 1600)
     return buffer.getvalue()
 
 
