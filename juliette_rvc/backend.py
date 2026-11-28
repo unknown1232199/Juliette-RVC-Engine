@@ -3,10 +3,9 @@ from __future__ import annotations
 import asyncio
 import os
 import tempfile
-import wave
 from pathlib import Path
 
-from .validation import validate_wav
+from .validation import sha256_file, validate_wav
 
 
 AUDIOCPP_COMMIT = "4000f0c20421d9352a42d4848c52bbb5881c8777"
@@ -28,9 +27,15 @@ class AudioCppBackend:
         checkpoint = Path(model["checkpoint_path"])
         if not checkpoint.is_file():
             raise RuntimeError("activated checkpoint is missing from the model cache")
+        expected_hash = model.get("checkpoint_sha256")
+        if not expected_hash or sha256_file(checkpoint) != expected_hash:
+            raise RuntimeError("activated checkpoint failed SHA-256 integrity verification")
         index_path = Path(model["index_path"]) if model.get("index_path") else None
         if retrieval_blend > 0 and (index_path is None or not index_path.is_file()):
             raise ValueError("retrieval blend requires a conservatively matched .index file")
+        if index_path is not None and model.get("index_sha256"):
+            if not index_path.is_file() or sha256_file(index_path) != model["index_sha256"]:
+                raise RuntimeError("retrieval index failed SHA-256 integrity verification")
         validate_wav(wav_bytes, self.max_upload_bytes, self.max_audio_seconds)
 
         with tempfile.TemporaryDirectory(prefix="juliette-rvc-job-") as temp:
@@ -58,7 +63,7 @@ class AudioCppBackend:
                 cwd=str(work),
             )
             try:
-                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=self.timeout_seconds)
+                _, stderr = await asyncio.wait_for(process.communicate(), timeout=self.timeout_seconds)
             except asyncio.TimeoutError:
                 process.kill()
                 await process.wait()
