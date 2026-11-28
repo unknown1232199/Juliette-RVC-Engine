@@ -33,6 +33,8 @@ class AudioCppBackend:
         index_path = Path(model["index_path"]) if model.get("index_path") else None
         if retrieval_blend > 0 and (index_path is None or not index_path.is_file()):
             raise ValueError("retrieval blend requires a conservatively matched .index file")
+        if retrieval_blend > 0 and model.get("index_validation") != "dimension_verified":
+            raise ValueError("retrieval index has not passed feature-dimension validation")
         if index_path is not None and model.get("index_sha256"):
             if not index_path.is_file() or sha256_file(index_path) != model["index_sha256"]:
                 raise RuntimeError("retrieval index failed SHA-256 integrity verification")
