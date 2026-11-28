@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import re
 import shutil
 import tempfile
@@ -89,7 +88,7 @@ class HuggingFaceImporter:
             target_index = None
             index_hash = None
             index_inspection = {"status": "not_present"}
-            index_validation = "not_present"
+            index_validation = "unverified" if index is not None else "not_present"
             dimension_comparison = "unavailable"
             if index is not None:
                 index_hash = sha256_file(index)
