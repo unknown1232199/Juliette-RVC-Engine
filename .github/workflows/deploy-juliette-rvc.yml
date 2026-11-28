@@ -1,0 +1,43 @@
+name: Deploy Juliette RVC to Modal
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: juliette-rvc-modal-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy RVC API
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify Modal credentials
+        shell: bash
+        run: |
+          if [[ -z "$MODAL_TOKEN_ID" || -z "$MODAL_TOKEN_SECRET" ]]; then
+            echo "::error::Missing MODAL_TOKEN_ID or MODAL_TOKEN_SECRET in GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Install Modal CLI
+        run: python -m pip install --upgrade modal
+
+      - name: Deploy Juliette RVC API
+        run: modal deploy deploy/modal-rvc-python/modal_app.py
