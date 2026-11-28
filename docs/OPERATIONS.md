@@ -29,7 +29,7 @@ python -m juliette_rvc.cli import-drive --url "https://drive.google.com/drive/fo
 
 The importer downloads into a temporary staging directory, rejects symlinks/path escapes, checks file-count and size limits, validates JSON syntax without executing it, computes SHA-256 hashes, and copies accepted assets into a persistent content-addressed cache.
 
-A `.pth` / `.pt` checkpoint must be a ZIP-based PyTorch checkpoint, matching the supported container path in the pinned audio.cpp loader. This is only a header/container check; this service does not unpickle it, import it as Python, or call `torch.load`.
+A `.pth` / `.pt` checkpoint must be a ZIP-based PyTorch checkpoint containing exactly one `data.pkl`. The importer checks ZIP paths, duplicate entries, encryption, uncompressed size, compression ratio, CRCs, and scans pickle opcodes plus referenced globals against a narrow allowlist. It does not execute pickle, import checkpoint globals, call `torch.load`, or deserialize tensors. The current inspector does **not** extract tensor shapes, storage sizes, RVC version, F0, sample rate, vocoder, or embedder; it is a safety/container gate, not an architecture validator.
 
 A `.index` is currently paired only when exactly one index has the same case-insensitive basename as the checkpoint. If zero or multiple candidates exist, no index is attached. This conservative rule does not support common RVC index filenames whose stem differs from the checkpoint. Pairing by vector dimension is not implemented yet; dimensions alone would not prove that an index belongs to a voice.
 
@@ -66,4 +66,4 @@ The tests cover validation, API key enforcement, inactive-model gating, catalog 
 
 ## Verification states
 
-Imported models remain inactive and have `backend_compatibility=unverified`. A future inspector must distinguish static structure validation, backend loader acceptance, and a successful real WAV conversion. Passing unit tests or recognizing a ZIP container is not evidence of inference compatibility. Do not manually mark a model conversion-verified without a recorded successful conversion against the configured pinned runtime.
+Imported models remain inactive and have `backend_compatibility=unverified`. The catalog records `container_and_pickle_allowlist` separately from backend loader acceptance and a successful real WAV conversion. Passing unit tests or recognizing a ZIP container is not evidence of inference compatibility. Do not manually mark a model conversion-verified without a recorded successful conversion against the configured pinned runtime.
