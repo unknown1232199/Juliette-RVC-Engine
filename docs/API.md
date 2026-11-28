@@ -6,13 +6,13 @@ Base URL: HTTPS endpoint supplied by the operator. All endpoints except `GET /he
 
 `GET /health`
 
-Returns service and queue status. This endpoint intentionally exposes no model paths or secrets.
+Returns service and queue status. `status: "ok"` means the configured audio.cpp executable and RVC GGUF base model both exist. Otherwise it returns `status: "degraded"` with non-sensitive checks. This endpoint intentionally exposes no model paths or secrets.
 
 ## Catalog
 
 `GET /v1/models`
 
-Returns `{"data":[...]}` with model IDs, names, hashes, active state, and local cache paths. Treat this response as private operational data.
+Returns `{"data":[...]}` with public model metadata, hashes, active state, and verification status. Local checkpoint/index paths and source metadata are not returned.
 
 `GET /v1/models/{model_id}/readiness`
 
@@ -47,10 +47,12 @@ Success: `audio/wav` attachment named `converted.wav`.
 Errors:
 - `401`: missing or invalid API key.
 - `409`: model is inactive.
-- `413/422`: upload or audio validation failure.
+- `413/422`: upload, audio, or backend validation failure.
 - `429`: bounded conversion queue is full.
 - `503`: backend binary/base model unavailable or inference failed.
 
-The worker invokes the pinned CLI using argument arrays (never a shell):
-`--task vc --family rvc --model BASE.gguf --backend cpu --audio input.wav --out output.wav --request-option voice_model_path=MODEL.pth`.
-Optional index arguments are included only when an exact-basename index was imported and retrieval blending is requested.
+The worker invokes the pinned CLI using argument arrays (never a shell). Optional index arguments are included only when an exact-basename index was imported and retrieval blending is requested.
+
+## Hugging Face ZeroGPU
+
+The optional Phase 0 probe lives in `deploy/hf-zerogpu`. It is a separate Gradio Space, not part of this FastAPI process. It currently checks GPU allocation only and does not expose an audio-conversion endpoint. Do not connect the Discord bot until a real inference adapter and WAV acceptance tests have been added.

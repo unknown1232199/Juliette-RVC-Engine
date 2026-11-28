@@ -330,3 +330,63 @@ def test_model_readiness_requires_api_key_and_known_model(tmp_path):
             "/v1/models/missing/readiness",
             headers={"X-API-Key": "test-secret"},
         ).status_code == 404
+
+
+def test_catalog_api_does_not_expose_local_model_paths(tmp_path):
+    cfg = settings(tmp_path)
+    catalog = ModelCatalog(tmp_path / "catalog.json")
+    catalog.add_many([{
+        "id": "private-path-model",
+        "name": "private-path-model",
+        "checkpoint_path": "/srv/private/models/voice.pth",
+        "index_path": "/srv/private/models/voice.index",
+        "checkpoint_sha256": "a" * 64,
+        "index_validation": "unverified",
+    }])
+    app = create_app(cfg, backend=object(), catalog=catalog)
+
+    with TestClient(app) as client:
+        response = client.get("/v1/models", headers={"X-API-Key": "test-secret"})
+        assert response.status_code == 200
+        body = response.json()
+        assert body["data"][0]["id"] == "private-path-model"
+        assert "checkpoint_path" not in body["data"][0]
+        assert "index_path" not in body["data"][0]
+        assert "/srv/private" not in response.text
+
+
+def test_health_reports_degraded_when_runtime_is_missing(tmp_path):
+    cfg = settings(tmp_path)
+    app = create_app(cfg, backend=object(), catalog=ModelCatalog(tmp_path / "catalog.json"))
+
+    with TestClient(app) as client:
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json()["status"] == "degraded"
+
+
+def test_api_maps_backend_validation_errors_to_422(tmp_path):
+    cfg = settings(tmp_path)
+
+    class InvalidBackend:
+        async def convert(self, *args, **kwargs):
+            raise ValueError("retrieval index has not passed feature-dimension validation")
+
+    catalog = ModelCatalog(tmp_path / "catalog.json")
+    catalog.add_many([{
+        "id": "active-model",
+        "name": "active-model",
+        "checkpoint_path": "/not-used",
+    }])
+    catalog.activate("active-model")
+    app = create_app(cfg, backend=InvalidBackend(), catalog=catalog)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/rvc/convert",
+            headers={"X-API-Key": "test-secret"},
+            data={"model_id": "active-model"},
+            files={"file": ("in.wav", wav_bytes(), "audio/wav")},
+        )
+        assert response.status_code == 422
+        assert "feature-dimension" in response.json()["detail"]
