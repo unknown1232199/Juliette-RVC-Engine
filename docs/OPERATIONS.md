@@ -25,13 +25,16 @@ Install the pinned dependencies, then run:
 
 ```sh
 python -m juliette_rvc.cli import-drive --url "https://drive.google.com/drive/folders/SHARED_FOLDER_ID"
+
+# Or import a local ZIP package containing a .pth/.pt and optional .index:
+python -m juliette_rvc.cli import-zip --path "/path/to/model-package.zip"
 ```
 
-The importer downloads into a temporary staging directory, rejects symlinks/path escapes, checks file-count and size limits, validates JSON syntax without executing it, computes SHA-256 hashes, and copies accepted assets into a persistent content-addressed cache.
+The importer downloads into a temporary staging directory, rejects symlinks/path escapes, checks file-count and size limits, validates JSON syntax without executing it, computes SHA-256 hashes, and copies accepted assets into a persistent content-addressed cache. ZIP imports use the same staging/cache flow and additionally reject unsafe paths, symlinks, encrypted entries, excessive compression ratios, and oversized uncompressed contents.
 
-A `.pth` / `.pt` checkpoint must be a ZIP-based PyTorch checkpoint, matching the supported container path in the pinned audio.cpp loader. This is only a header/container check; this service does not unpickle it, import it as Python, or call `torch.load`.
+A `.pth` / `.pt` checkpoint must be a ZIP-based PyTorch checkpoint containing exactly one `data.pkl`. The importer checks ZIP paths, duplicate entries, encryption, uncompressed size, compression ratio, CRCs, and scans pickle opcodes plus referenced globals against a narrow allowlist. It does not execute pickle, import checkpoint globals, call `torch.load`, or deserialize tensors. The current inspector does **not** extract tensor shapes, storage sizes, RVC version, F0, sample rate, vocoder, or embedder; it is a safety/container gate, not an architecture validator.
 
-A `.index` is paired only when exactly one index has the same case-insensitive basename as the checkpoint. If zero or multiple candidates exist, no index is attached. The importer does not infer pairing from fuzzy names.
+A `.index` is paired by exact basename, or as the only checkpoint/index pair in a single imported package. This records a candidate association only; `index_validation` remains `unverified`. The backend refuses nonzero `retrieval_blend` until feature-dimension validation is implemented and the catalog explicitly records `dimension_verified`. Filename or package co-location is not proof that an index matches a checkpoint.
 
 Every imported record is inactive. Review the catalog, inspect provenance and licensing, and activate explicitly through the authenticated API before use.
 
@@ -43,7 +46,7 @@ The backend source is pinned to commit `4000f0c20421d9352a42d4848c52bbb5881c8777
 - executable path in `AUDIOCPP_BIN`;
 - compatible RVC GGUF base package path in `RVC_BASE_MODEL`.
 
-The adapter uses only documented RVC arguments at the pinned commit. It sets `--backend cpu`, `--task vc`, `--family rvc`, the model GGUF path, the WAV paths, and `voice_model_path`; it adds `retrieval_index_file` only for an imported matching index.
+The adapter sets `--backend cpu`, `--task vc`, `--family rvc`, the model GGUF path, WAV paths, and `voice_model_path`. The conversion API exposes `semitone_shift`, `speaker_id`, `output_sample_rate`, `rms_mix_rate`, `unvoiced_protection`, and `pitch_filter_radius`. It adds `retrieval_index_file` and `retrieval_blend` only when retrieval is requested and an index has been attached. These option names still require a smoke test against the pinned binary; exposing an option is not proof that the binary accepts it.
 
 RVC is marked experimental upstream. The exact Kasane Teto checkpoint has not been verified or converted. No compatibility claim should be made until the actual model files are inspected by the backend and a real WAV conversion completes successfully. The C++ loader uses a restricted parser for supported checkpoint structures; it is not a promise that every arbitrary PyTorch checkpoint is supported.
 
@@ -62,3 +65,8 @@ python -m pytest -q
 ```
 
 The tests cover validation, API key enforcement, inactive-model gating, catalog activation, and queue behavior. They do not run audio.cpp inference or validate Kasane Teto.
+
+
+## Verification states
+
+Imported models remain inactive and have `backend_compatibility=unverified`. The catalog records `container_and_pickle_allowlist` separately from backend loader acceptance and a successful real WAV conversion. Passing unit tests or recognizing a ZIP container is not evidence of inference compatibility. Do not manually mark a model conversion-verified without a recorded successful conversion against the configured pinned runtime.

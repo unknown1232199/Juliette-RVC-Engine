@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import shutil
+import stat
 import tempfile
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 
 import gdown
 
@@ -30,60 +32,138 @@ class DriveImporter:
             )
             if not downloaded:
                 raise RuntimeError("Google Drive folder returned no downloadable files")
-            root = staging.resolve()
-            files = []
-            total = 0
-            for candidate in staging.rglob("*"):
-                if candidate.is_symlink():
-                    raise ValueError("symbolic links are not accepted in imported folders")
-                if not candidate.is_file():
-                    continue
-                resolved = candidate.resolve()
-                if root not in resolved.parents:
-                    raise ValueError("downloaded path escaped the staging directory")
-                size = candidate.stat().st_size
-                if size > self.max_file_bytes:
-                    raise ValueError(f"file exceeds size limit: {candidate.name}")
-                total += size
-                if total > self.max_total_bytes:
-                    raise ValueError("Drive folder exceeds total import size limit")
-                files.append(candidate)
-                if len(files) > self.max_files:
-                    raise ValueError("Drive folder contains too many files")
+            return self._collect_and_store(staging, "google_drive_shared_folder")
 
-            for path in files:
-                if path.suffix.lower() == ".json":
-                    validate_json_bytes(path.read_bytes())
-            checkpoints = [p for p in files if p.suffix.lower() in {".pth", ".pt"}]
-            indexes = [p for p in files if p.suffix.lower() == ".index"]
-            records = []
-            for checkpoint in checkpoints:
-                validate_checkpoint_header(checkpoint)
-                digest = sha256_file(checkpoint)
-                same_stem = [idx for idx in indexes if idx.stem.casefold() == checkpoint.stem.casefold()]
-                matched_index = same_stem[0] if len(same_stem) == 1 else None
-                target_dir = self.cache_dir / digest[:16]
-                target_dir.mkdir(parents=True, exist_ok=True)
-                target_checkpoint = target_dir / checkpoint.name
-                if not target_checkpoint.exists():
-                    shutil.copy2(checkpoint, target_checkpoint)
-                target_index = None
-                index_hash = None
-                if matched_index is not None:
-                    index_hash = sha256_file(matched_index)
-                    target_index = target_dir / matched_index.name
-                    if not target_index.exists():
-                        shutil.copy2(matched_index, target_index)
-                records.append({
-                    "id": f"rvc-{digest[:12]}",
-                    "name": checkpoint.stem,
-                    "format": checkpoint.suffix.lower(),
-                    "checkpoint_path": str(target_checkpoint.resolve()),
-                    "checkpoint_sha256": digest,
-                    "index_path": str(target_index.resolve()) if target_index else None,
-                    "index_sha256": index_hash,
-                    "active": False,
-                    "source": "google_drive_shared_folder",
-                    "backend_compatibility": "unverified",
-                })
-            return records
+    def import_zip(self, zip_path: Path):
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="juliette-model-zip-") as temp:
+            staging = Path(temp) / "package"
+            staging.mkdir(parents=True, exist_ok=True)
+            try:
+                archive = zipfile.ZipFile(zip_path, "r")
+            except (OSError, zipfile.BadZipFile) as exc:
+                raise ValueError("model package is not a valid ZIP file") from exc
+            with archive:
+                members = [item for item in archive.infolist() if not item.is_dir()]
+                if not members or len(members) > self.max_files:
+                    raise ValueError("model ZIP contains no files or exceeds the file-count limit")
+                total = 0
+                for item in members:
+                    name = item.filename
+                    relative = PurePosixPath(name)
+                    mode = item.external_attr >> 16
+                    if relative.is_absolute() or ".." in relative.parts or chr(92) in name:
+                        raise ValueError("model ZIP contains an unsafe member path")
+                    if stat.S_ISLNK(mode):
+                        raise ValueError("symbolic links are not accepted in model ZIPs")
+                    if item.flag_bits & 0x1:
+                        raise ValueError("encrypted model ZIP members are not supported")
+                    if item.file_size > self.max_file_bytes:
+                        raise ValueError(f"model ZIP member exceeds size limit: {name}")
+                    if item.compress_size and item.file_size / item.compress_size > 1000:
+                        raise ValueError(f"model ZIP member exceeds compression-ratio limit: {name}")
+                    total += item.file_size
+                    if total > self.max_total_bytes:
+                        raise ValueError("model ZIP exceeds the total uncompressed size limit")
+                    target = staging.joinpath(*relative.parts)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    resolved = target.resolve()
+                    if staging.resolve() not in resolved.parents:
+                        raise ValueError("model ZIP path escaped the staging directory")
+                    with archive.open(item, "r") as source, target.open("xb") as destination:
+                        copied = 0
+                        while True:
+                            chunk = source.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            copied += len(chunk)
+                            if copied > self.max_file_bytes:
+                                raise ValueError(f"model ZIP member exceeds size limit: {name}")
+                            destination.write(chunk)
+                    if copied != item.file_size:
+                        raise ValueError(f"model ZIP member size mismatch: {name}")
+                bad_member = archive.testzip()
+                if bad_member is not None:
+                    raise ValueError(f"model ZIP CRC check failed: {bad_member}")
+            return self._collect_and_store(staging, "uploaded_model_zip")
+
+    def _collect_and_store(self, staging: Path, source: str):
+        root = staging.resolve()
+        files = []
+        total = 0
+        for candidate in staging.rglob("*"):
+            if candidate.is_symlink():
+                raise ValueError("symbolic links are not accepted in imported folders")
+            if not candidate.is_file():
+                continue
+            resolved = candidate.resolve()
+            if root not in resolved.parents:
+                raise ValueError("imported path escaped the staging directory")
+            size = candidate.stat().st_size
+            if size > self.max_file_bytes:
+                raise ValueError(f"file exceeds size limit: {candidate.name}")
+            total += size
+            if total > self.max_total_bytes:
+                raise ValueError("model import exceeds total size limit")
+            files.append(candidate)
+            if len(files) > self.max_files:
+                raise ValueError("model import contains too many files")
+
+        json_metadata = []
+        for path in files:
+            if path.suffix.lower() == ".json":
+                parsed = validate_json_bytes(path.read_bytes())
+                if path.name.casefold() == "metadata.json" and isinstance(parsed, dict):
+                    json_metadata.append(parsed)
+        checkpoints = [p for p in files if p.suffix.lower() in {".pth", ".pt"}]
+        indexes = [p for p in files if p.suffix.lower() == ".index"]
+        records = []
+        for checkpoint in checkpoints:
+            checkpoint_inspection = validate_checkpoint_header(checkpoint)
+            digest = sha256_file(checkpoint)
+            same_stem = [idx for idx in indexes if idx.stem.casefold() == checkpoint.stem.casefold()]
+            if len(same_stem) == 1:
+                matched_index = same_stem[0]
+                index_pairing = "exact_basename"
+            elif not same_stem and len(checkpoints) == 1 and len(indexes) == 1:
+                matched_index = indexes[0]
+                index_pairing = "unique_single_pair"
+            else:
+                matched_index = None
+                index_pairing = "unmatched_or_ambiguous"
+            target_dir = self.cache_dir / digest[:16]
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target_checkpoint = target_dir / checkpoint.name
+            if not target_checkpoint.exists():
+                shutil.copy2(checkpoint, target_checkpoint)
+            target_index = None
+            index_hash = None
+            if matched_index is not None:
+                index_hash = sha256_file(matched_index)
+                target_index = target_dir / matched_index.name
+                if not target_index.exists():
+                    shutil.copy2(matched_index, target_index)
+            record = {
+                "id": f"rvc-{digest[:12]}",
+                "name": checkpoint.stem,
+                "format": checkpoint.suffix.lower(),
+                "checkpoint_path": str(target_checkpoint.resolve()),
+                "checkpoint_sha256": digest,
+                "index_path": str(target_index.resolve()) if target_index else None,
+                "index_sha256": index_hash,
+                "index_pairing": index_pairing,
+                "index_validation": "unverified" if target_index else "not_present",
+                "active": False,
+                "source": source,
+                "backend_compatibility": "unverified",
+                "checkpoint_inspection": checkpoint_inspection,
+                "verification": {
+                    "structure": "container_and_pickle_allowlist",
+                    "loader_accepted": False,
+                    "conversion_verified": False,
+                },
+            }
+            if len(json_metadata) == 1:
+                record["source_metadata"] = json_metadata[0]
+            records.append(record)
+        return records

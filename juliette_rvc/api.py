@@ -71,11 +71,26 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
         file: UploadFile = File(...),
         semitone_shift: int = Form(0),
         retrieval_blend: float = Form(0.0),
+        speaker_id: int = Form(0),
+        output_sample_rate: int = Form(0),
+        rms_mix_rate: float = Form(0.25),
+        unvoiced_protection: float = Form(0.33),
+        pitch_filter_radius: int = Form(3),
     ):
         if not -24 <= semitone_shift <= 24:
             raise HTTPException(status_code=422, detail="semitone_shift must be between -24 and 24")
         if not 0.0 <= retrieval_blend <= 1.0:
             raise HTTPException(status_code=422, detail="retrieval_blend must be between 0 and 1")
+        if not 0 <= speaker_id <= 255:
+            raise HTTPException(status_code=422, detail="speaker_id must be between 0 and 255")
+        if output_sample_rate != 0 and not 16000 <= output_sample_rate <= 48000:
+            raise HTTPException(status_code=422, detail="output_sample_rate must be 0 or between 16000 and 48000")
+        if not 0.0 <= rms_mix_rate <= 1.0:
+            raise HTTPException(status_code=422, detail="rms_mix_rate must be between 0 and 1")
+        if not 0.0 <= unvoiced_protection <= 1.0:
+            raise HTTPException(status_code=422, detail="unvoiced_protection must be between 0 and 1")
+        if not 0 <= pitch_filter_radius <= 7:
+            raise HTTPException(status_code=422, detail="pitch_filter_radius must be between 0 and 7")
         model = catalog.get(model_id)
         if model is None:
             raise HTTPException(status_code=404, detail="model not found")
@@ -87,7 +102,7 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         try:
-            result = await queue.submit(model, wav_bytes, semitone_shift, retrieval_blend)
+            result = await queue.submit(model, wav_bytes, semitone_shift, retrieval_blend, speaker_id=speaker_id, output_sample_rate=output_sample_rate, rms_mix_rate=rms_mix_rate, unvoiced_protection=unvoiced_protection, pitch_filter_radius=pitch_filter_radius)
         except RuntimeError as exc:
             if "queue is full" in str(exc):
                 raise HTTPException(status_code=429, detail=str(exc)) from exc
