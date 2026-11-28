@@ -21,7 +21,7 @@ The upstream C++ `.pth` loader uses a restricted ZIP/pickle tensor reader (allow
 
 1. Install Python 3.11 and the pinned dependencies: `pip install -r requirements.txt`.
 2. Set `JULIETTE_API_KEY` to a long random secret.
-3. Provide a compatible audio.cpp build and RVC GGUF base package using `AUDIOCPP_BIN` and `RVC_BASE_MODEL`.
+3. Provide a compatible audio.cpp build and RVC GGUF base package using `AUDIOCPP_BIN` and `RVC_BASE_MODEL`. See [the reproducible runtime installer](docs/RUNTIME_INSTALL.md).
 4. Run the API behind a TLS reverse proxy, or provide TLS certificate paths to the included launcher.
 5. Import the shared Drive folder using the CLI command in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 6. Review the catalog and explicitly activate a model before conversion.
@@ -39,10 +39,10 @@ See [docs/API.md](docs/API.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md). The
 - Checkpoint ZIPs receive static container/pickle-allowlist inspection plus a limited symbolic tensor metadata pass. Supported tensor rebuild records expose shapes, strides, storage dtypes, and storage byte-size checks; RVC version is reported only as a candidate from the phone embedding dimension. Unsupported pickle constructs fail closed. FAISS `IndexIVFFlat` headers can be read without deserializing the index, but the inverted lists and full index structure are not verified. Header inspection never enables retrieval; `index_validation` remains unverified. Checkpoint/index matching uses exact basenames or a unique single pair within one package; ambiguous or unmatched indexes are not attached.
 - The conversion API exposes speaker selection and core pitch/output controls, but the pinned CLI must still be smoke-tested to confirm every option is accepted.
 - Upload size, WAV format, duration, import file size, catalog JSON, and queue depth are bounded.
-- The service does not download the audio.cpp binary or GGUF base model automatically.
+- The service does not download the audio.cpp binary or GGUF base model automatically; the optional installer prepares both outside Git history.
 - HTTPS requires TLS termination at a reverse proxy or configured certificate/key files.
 - No real inference or Kasane Teto conversion is claimed by the initial scaffold.
 
 ## License
 
-Project code: MIT. The audio.cpp backend remains a separate Apache-2.0 third-party dependency; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model weights retain their own licenses.
+Project code: MIT. The audio.cpp backend remains a separate Apache-2.0 third-party dependency; see `THIRD_PARTY_NOTICES.md`. Model weights retain their own licenses.
