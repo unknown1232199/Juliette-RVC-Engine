@@ -25,13 +25,16 @@ Install the pinned dependencies, then run:
 
 ```sh
 python -m juliette_rvc.cli import-drive --url "https://drive.google.com/drive/folders/SHARED_FOLDER_ID"
+
+# Or import a local ZIP package containing a .pth/.pt and optional .index:
+python -m juliette_rvc.cli import-zip --path "/path/to/model-package.zip"
 ```
 
-The importer downloads into a temporary staging directory, rejects symlinks/path escapes, checks file-count and size limits, validates JSON syntax without executing it, computes SHA-256 hashes, and copies accepted assets into a persistent content-addressed cache.
+The importer downloads into a temporary staging directory, rejects symlinks/path escapes, checks file-count and size limits, validates JSON syntax without executing it, computes SHA-256 hashes, and copies accepted assets into a persistent content-addressed cache. ZIP imports use the same staging/cache flow and additionally reject unsafe paths, symlinks, encrypted entries, excessive compression ratios, and oversized uncompressed contents.
 
 A `.pth` / `.pt` checkpoint must be a ZIP-based PyTorch checkpoint containing exactly one `data.pkl`. The importer checks ZIP paths, duplicate entries, encryption, uncompressed size, compression ratio, CRCs, and scans pickle opcodes plus referenced globals against a narrow allowlist. It does not execute pickle, import checkpoint globals, call `torch.load`, or deserialize tensors. The current inspector does **not** extract tensor shapes, storage sizes, RVC version, F0, sample rate, vocoder, or embedder; it is a safety/container gate, not an architecture validator.
 
-A `.index` is currently paired only when exactly one index has the same case-insensitive basename as the checkpoint. If zero or multiple candidates exist, no index is attached. This conservative rule does not support common RVC index filenames whose stem differs from the checkpoint. Pairing by vector dimension is not implemented yet; dimensions alone would not prove that an index belongs to a voice.
+A `.index` is paired by exact basename, or as the only checkpoint/index pair in a single imported package. This records a candidate association only; `index_validation` remains `unverified`. The backend refuses nonzero `retrieval_blend` until feature-dimension validation is implemented and the catalog explicitly records `dimension_verified`. Filename or package co-location is not proof that an index matches a checkpoint.
 
 Every imported record is inactive. Review the catalog, inspect provenance and licensing, and activate explicitly through the authenticated API before use.
 
