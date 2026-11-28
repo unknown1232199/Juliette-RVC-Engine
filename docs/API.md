@@ -6,7 +6,7 @@ Base URL: HTTPS endpoint supplied by the operator. All endpoints except `GET /he
 
 `GET /health`
 
-Returns service and queue status. `status: "ok"` means the configured audio.cpp executable and RVC GGUF base model both exist. Otherwise it returns `status: "degraded"` with non-sensitive checks. This endpoint intentionally exposes no model paths or secrets.
+Returns service and queue status for the selected backend. The default `audiocpp` checks its executable and RVC GGUF base model; `applio` checks its configured checkout and `core.py` entrypoint. Otherwise it returns `status: "degraded"` with non-sensitive checks. This endpoint intentionally exposes no model paths or secrets.
 
 ## Catalog
 
@@ -16,7 +16,7 @@ Returns `{"data":[...]}` with public model metadata, hashes, active state, and v
 
 `GET /v1/models/{model_id}/readiness`
 
-Returns an authenticated preflight report without exposing local paths. It checks that the model is active, the audio.cpp CLI exists and is executable, the RVC GGUF base model exists, the checkpoint exists, and its SHA-256 matches the catalog. The response includes blockers, the static inspection level, index-validation state, and whether a real conversion has been verified.
+Returns an authenticated preflight report without exposing local paths. It checks that the model is active, the selected backend runtime is present, the checkpoint exists, and its SHA-256 matches the catalog. The response includes blockers, the static inspection level, index-validation state, and whether a real conversion has been verified.
 
 `ready_to_attempt: true` means only that local prerequisites passed. It does **not** guarantee that audio.cpp accepts the checkpoint or that WAV inference succeeds. A model remains `inference_compatibility: unverified` until a real conversion has been verified.
 
@@ -51,7 +51,7 @@ Errors:
 - `429`: bounded conversion queue is full.
 - `503`: backend binary/base model unavailable or inference failed.
 
-The worker invokes the pinned CLI using argument arrays (never a shell). Optional index arguments are included only when an exact-basename index was imported and retrieval blending is requested.
+The worker invokes the selected backend using argument arrays (never a shell). The default audio.cpp adapter remains unchanged; Applio is an optional, separately installed subprocess runtime. Optional index arguments are included only when a validated paired index is available and retrieval blending is requested.
 
 ## Hugging Face ZeroGPU
 
