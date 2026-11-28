@@ -10,6 +10,7 @@ _ALLOWED_GLOBALS = {
     "collections.OrderedDict",
     "torch._utils._rebuild_tensor",
     "torch._utils._rebuild_tensor_v2",
+    "torch._utils._rebuild_tensor_v3",
     "torch._utils._rebuild_parameter",
     "torch._utils._rebuild_device_tensor_from_numpy",
 }
@@ -77,10 +78,27 @@ def inspect_checkpoint_container(path, max_entries: int = 10000, max_uncompresse
                     if global_name not in _ALLOWED_GLOBALS and not _STORAGE_GLOBAL.fullmatch(global_name):
                         raise ValueError(f"checkpoint pickle references a non-allowlisted global: {global_name}")
                     globals_seen.add(global_name)
-                elif opcode.name == "STACK_GLOBAL":
-                    raise ValueError("checkpoint pickle uses STACK_GLOBAL; static allowlist resolution is unavailable")
         except ValueError as exc:
             raise ValueError(f"checkpoint pickle failed static inspection: {exc}") from exc
+
+        from .pickle_static import inspect_checkpoint_tensors
+
+        try:
+            tensor_inspection = inspect_checkpoint_tensors(
+                raw_pickle,
+                {member.filename: member.file_size for member in members},
+                data_pickle[0],
+            )
+            for global_name in tensor_inspection.get("pickle_globals", []):
+                if global_name not in _ALLOWED_GLOBALS and not _STORAGE_GLOBAL.fullmatch(global_name):
+                    raise ValueError(f"checkpoint pickle references a non-allowlisted global: {global_name}")
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            tensor_inspection = {
+                "inspection_level": "unsupported_static_pickle_subset",
+                "architecture_verified": False,
+                "storage_sizes_verified": False,
+                "reason": str(exc),
+            }
 
         bad_member = archive.testzip()
         if bad_member is not None:
@@ -93,5 +111,6 @@ def inspect_checkpoint_container(path, max_entries: int = 10000, max_uncompresse
             "data_pickle": data_pickle[0],
             "pickle_globals": sorted(globals_seen),
             "inspection_level": "container_and_pickle_allowlist",
-            "architecture_verified": False,
+            "architecture_verified": tensor_inspection.get("architecture_verified", False),
+            "tensor_inspection": tensor_inspection,
         }

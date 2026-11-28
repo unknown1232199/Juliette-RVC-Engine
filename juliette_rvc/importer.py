@@ -156,6 +156,15 @@ class DriveImporter:
                         "reason": str(exc),
                         "inspection_level": "none",
                     }
+            checkpoint_tensor_info = checkpoint_inspection.get("tensor_inspection", {})
+            checkpoint_dimension = checkpoint_tensor_info.get("phone_embedding_dimension")
+            index_dimension = index_inspection.get("dimension")
+            if checkpoint_dimension is None or index_dimension is None:
+                dimension_comparison = "unavailable"
+            elif checkpoint_dimension == index_dimension:
+                dimension_comparison = "match_header_only"
+            else:
+                dimension_comparison = "mismatch"
             record = {
                 "id": f"rvc-{digest[:12]}",
                 "name": checkpoint.stem,
@@ -166,6 +175,7 @@ class DriveImporter:
                 "index_sha256": index_hash,
                 "index_pairing": index_pairing,
                 "index_inspection": index_inspection,
+                "index_dimension_comparison": dimension_comparison,
                 "index_validation": "unverified" if target_index else "not_present",
                 "active": False,
                 "source": source,
