@@ -200,7 +200,7 @@ def test_faiss_ivf_flat_header_is_read_without_deserialization(tmp_path):
 
 def test_faiss_header_rejects_unknown_or_truncated_index(tmp_path):
     path = tmp_path / "bad.index"
-    path.write_bytes(b"not-faiss" + b"\\x00" * 64)
+    path.write_bytes(b"not-faiss" + b"\x00" * 64)
     try:
         inspect_faiss_ivf_flat_header(path)
     except ValueError as exc:
@@ -213,21 +213,21 @@ def test_static_tensor_pickle_metadata_and_storage_size():
     from juliette_rvc.pickle_static import inspect_checkpoint_tensors
 
     raw = (
-        b"\\x80\\x02}"
+        b"\x80\x02}"
         b"("
-        b"U\\x06weight"
-        b"ctorch._utils\\n_rebuild_tensor\\n"
+        b"U\x06weight"
+        b"ctorch._utils\n_rebuild_tensor\n"
         b"("
         b"("
-        b"U\\x07storage"
-        b"ctorch\\nFloatStorage\\n"
-        b"U\\x010"
-        b"U\\x03cpu"
-        b"K\\x04"
+        b"U\x07storage"
+        b"ctorch\nFloatStorage\n"
+        b"U\x010"
+        b"U\x03cpu"
+        b"K\x04"
         b"tQ"
-        b"K\\x00"
-        b"K\\x02K\\x02\\x86"
-        b"K\\x02K\\x01\\x86"
+        b"K\x00"
+        b"K\x02K\x02\x86"
+        b"K\x02K\x01\x86"
         b"tR"
         b"u."
     )
@@ -246,21 +246,21 @@ def test_static_tensor_pickle_rejects_storage_size_mismatch():
     from juliette_rvc.pickle_static import inspect_checkpoint_tensors
 
     raw = (
-        b"\\x80\\x02}"
+        b"\x80\x02}"
         b"("
-        b"U\\x06weight"
-        b"ctorch._utils\\n_rebuild_tensor\\n"
+        b"U\x06weight"
+        b"ctorch._utils\n_rebuild_tensor\n"
         b"("
         b"("
-        b"U\\x07storage"
-        b"ctorch\\nFloatStorage\\n"
-        b"U\\x010"
-        b"U\\x03cpu"
-        b"K\\x04"
+        b"U\x07storage"
+        b"ctorch\nFloatStorage\n"
+        b"U\x010"
+        b"U\x03cpu"
+        b"K\x04"
         b"tQ"
-        b"K\\x00"
-        b"K\\x02K\\x02\\x86"
-        b"K\\x02K\\x01\\x86"
+        b"K\x00"
+        b"K\x02K\x02\x86"
+        b"K\x02K\x01\x86"
         b"tR"
         b"u."
     )
