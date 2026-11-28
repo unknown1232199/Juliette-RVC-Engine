@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 
 import gdown
 
+from .faiss_index import inspect_faiss_ivf_flat_header
 from .validation import sha256_file, validate_checkpoint_header, validate_json_bytes
 
 
@@ -138,11 +139,23 @@ class DriveImporter:
                 shutil.copy2(checkpoint, target_checkpoint)
             target_index = None
             index_hash = None
+            index_inspection = {"status": "not_present"}
             if matched_index is not None:
                 index_hash = sha256_file(matched_index)
                 target_index = target_dir / matched_index.name
                 if not target_index.exists():
                     shutil.copy2(matched_index, target_index)
+                try:
+                    index_inspection = {
+                        "status": "header_inspected",
+                        **inspect_faiss_ivf_flat_header(matched_index),
+                    }
+                except (OSError, ValueError) as exc:
+                    index_inspection = {
+                        "status": "unsupported_or_unreadable",
+                        "reason": str(exc),
+                        "inspection_level": "none",
+                    }
             record = {
                 "id": f"rvc-{digest[:12]}",
                 "name": checkpoint.stem,
@@ -152,6 +165,7 @@ class DriveImporter:
                 "index_path": str(target_index.resolve()) if target_index else None,
                 "index_sha256": index_hash,
                 "index_pairing": index_pairing,
+                "index_inspection": index_inspection,
                 "index_validation": "unverified" if target_index else "not_present",
                 "active": False,
                 "source": source,
