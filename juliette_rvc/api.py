@@ -15,7 +15,6 @@ from .validation import validate_wav
 
 def create_app(settings: Settings | None = None, backend=None, catalog=None) -> FastAPI:
     settings = settings or Settings.from_env()
-    catalog = catalog or ModelCatalog(settings.data_dir / "catalog.json")
     backend = backend or AudioCppBackend(
         settings.audio_cpp_bin, settings.rvc_base_model, settings.worker_timeout_seconds,
         settings.max_upload_bytes, settings.max_audio_seconds,
@@ -24,13 +23,18 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        nonlocal catalog
+        if catalog is None:
+            catalog = ModelCatalog(settings.data_dir / "catalog.json")
+        app.state.catalog = catalog
         await queue.start()
-        yield
-        await queue.close()
+        try:
+            yield
+        finally:
+            await queue.close()
 
     app = FastAPI(title="Juliette RVC Engine", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
-    app.state.catalog = catalog
     app.state.queue = queue
 
     async def require_api_key(x_api_key: str | None = Header(default=None)):
