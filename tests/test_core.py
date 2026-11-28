@@ -141,3 +141,40 @@ def test_checkpoint_rejects_zip_slip_member(tmp_path):
         assert "unsafe member path" in str(exc)
     else:
         raise AssertionError("unsafe ZIP member path was accepted")
+
+
+
+def test_import_zip_package_keeps_index_unverified(tmp_path):
+    from juliette_rvc.importer import DriveImporter
+
+    package = tmp_path / "voice-package.zip"
+    checkpoint_buffer = io.BytesIO()
+    with zipfile.ZipFile(checkpoint_buffer, "w", compression=zipfile.ZIP_STORED) as checkpoint_zip:
+        checkpoint_zip.writestr("voice/data.pkl", bytes.fromhex("80027d71002e"))
+    metadata = b'{"files":[{"name":"model.pth"},{"name":"model.index"}]}'
+    with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("model.pth", checkpoint_buffer.getvalue())
+        archive.writestr("model.index", b"index-candidate")
+        archive.writestr("metadata.json", metadata)
+    importer = DriveImporter("", tmp_path / "cache", 1024 * 1024, 2 * 1024 * 1024, 10)
+    records = importer.import_zip(package)
+    assert len(records) == 1
+    assert records[0]["index_path"] is not None
+    assert records[0]["index_validation"] == "unverified"
+    assert records[0]["active"] is False
+    assert records[0]["verification"]["conversion_verified"] is False
+
+
+def test_import_zip_rejects_path_traversal(tmp_path):
+    from juliette_rvc.importer import DriveImporter
+
+    package = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("../escape.pth", b"not-a-model")
+    importer = DriveImporter("", tmp_path / "cache", 1024 * 1024, 2 * 1024 * 1024, 10)
+    try:
+        importer.import_zip(package)
+    except ValueError as exc:
+        assert "unsafe member path" in str(exc)
+    else:
+        raise AssertionError("unsafe ZIP path was accepted")
