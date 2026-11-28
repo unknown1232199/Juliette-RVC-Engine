@@ -61,6 +61,7 @@ class DriveImporter:
                 relative = archive_path.relative_to(staging).with_suffix("")
                 destination = staging / "__extracted__" / relative
                 self._extract_zip(archive_path, destination)
+                archive_path.unlink()
 
             return self._collect_and_store(staging, "google_drive_shared_folder", model_id)
 
