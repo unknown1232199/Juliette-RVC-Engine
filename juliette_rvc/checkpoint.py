@@ -17,7 +17,7 @@ _STORAGE_GLOBAL = re.compile("^torch[.][A-Za-z0-9_.]*Storage$")
 _FORBIDDEN_OPCODES = {"EXT1", "EXT2", "EXT4", "PERSID", "NEXT_BUFFER", "READONLY_BUFFER"}
 
 
-def inspect_checkpoint_container(path, max_entries: int = 10000, max_uncompressed_bytes: int = 8 * 1024**3, max_ratio: int = 1000) -> dict:
+def inspect_checkpoint_container(path, max_entries: int = 10000, max_uncompressed_bytes: int = 8 * 1024**3, max_ratio: int = 1000, max_pickle_bytes: int = 64 * 1024**2) -> dict:
     """Inspect a PyTorch ZIP checkpoint without unpickling or importing checkpoint globals.
 
     This is a container/safety inspection only. It does not establish RVC architecture
@@ -61,7 +61,10 @@ def inspect_checkpoint_container(path, max_entries: int = 10000, max_uncompresse
             raise ValueError("checkpoint ZIP must contain exactly one data.pkl")
 
         try:
-            raw_pickle = archive.read(data_pickle[0])
+            with archive.open(data_pickle[0], "r") as stream:
+                raw_pickle = stream.read(max_pickle_bytes + 1)
+            if len(raw_pickle) > max_pickle_bytes:
+                raise ValueError("checkpoint data.pkl exceeds the static inspection limit")
             globals_seen = set()
             for opcode, argument, _position in pickletools.genops(raw_pickle):
                 if opcode.name in _FORBIDDEN_OPCODES:
