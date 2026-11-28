@@ -5,6 +5,7 @@ import stat
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlparse
 
 import gdown
 
@@ -20,7 +21,28 @@ class DriveImporter:
         self.max_total_bytes = max_total_bytes
         self.max_files = max_files
 
-    def import_folder(self):
+    @staticmethod
+    def _validate_model_id(model_id: str | None) -> None:
+        if model_id is not None:
+            import re
+            if not isinstance(model_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", model_id):
+                raise ValueError("model_id must contain only letters, numbers, underscores, or hyphens")
+
+    @staticmethod
+    def _validate_folder_url(url: str) -> None:
+        parsed = urlparse(url)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname not in {"drive.google.com", "www.drive.google.com"}
+            or "/folders/" not in parsed.path
+            or parsed.username
+            or parsed.password
+        ):
+            raise ValueError("Drive import requires a shared HTTPS Google Drive folder URL")
+
+    def import_folder(self, model_id: str | None = None):
+        self._validate_folder_url(self.folder_url)
+        self._validate_model_id(model_id)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="juliette-drive-") as temp:
             staging = Path(temp) / "drive"
@@ -33,62 +55,88 @@ class DriveImporter:
             )
             if not downloaded:
                 raise RuntimeError("Google Drive folder returned no downloadable files")
-            return self._collect_and_store(staging, "google_drive_shared_folder")
 
-    def import_zip(self, zip_path: Path):
+            archives = sorted(path for path in staging.rglob("*.zip") if path.is_file())
+            for archive_path in archives:
+                relative = archive_path.relative_to(staging).with_suffix("")
+                destination = staging / "__extracted__" / relative
+                self._extract_zip(archive_path, destination)
+
+            return self._collect_and_store(staging, "google_drive_shared_folder", model_id)
+
+    def import_zip(self, zip_path: Path, model_id: str | None = None):
+        self._validate_model_id(model_id)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="juliette-model-zip-") as temp:
             staging = Path(temp) / "package"
             staging.mkdir(parents=True, exist_ok=True)
-            try:
-                archive = zipfile.ZipFile(zip_path, "r")
-            except (OSError, zipfile.BadZipFile) as exc:
-                raise ValueError("model package is not a valid ZIP file") from exc
-            with archive:
-                members = [item for item in archive.infolist() if not item.is_dir()]
-                if not members or len(members) > self.max_files:
-                    raise ValueError("model ZIP contains no files or exceeds the file-count limit")
-                total = 0
-                for item in members:
-                    name = item.filename
-                    relative = PurePosixPath(name)
-                    mode = item.external_attr >> 16
-                    if relative.is_absolute() or ".." in relative.parts or chr(92) in name:
-                        raise ValueError("model ZIP contains an unsafe member path")
-                    if stat.S_ISLNK(mode):
-                        raise ValueError("symbolic links are not accepted in model ZIPs")
-                    if item.flag_bits & 0x1:
-                        raise ValueError("encrypted model ZIP members are not supported")
-                    if item.file_size > self.max_file_bytes:
-                        raise ValueError(f"model ZIP member exceeds size limit: {name}")
-                    if item.compress_size and item.file_size / item.compress_size > 1000:
-                        raise ValueError(f"model ZIP member exceeds compression-ratio limit: {name}")
-                    total += item.file_size
-                    if total > self.max_total_bytes:
-                        raise ValueError("model ZIP exceeds the total uncompressed size limit")
-                    target = staging.joinpath(*relative.parts)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    resolved = target.resolve()
-                    if staging.resolve() not in resolved.parents:
-                        raise ValueError("model ZIP path escaped the staging directory")
-                    with archive.open(item, "r") as source, target.open("xb") as destination:
-                        copied = 0
-                        while True:
-                            chunk = source.read(1024 * 1024)
-                            if not chunk:
-                                break
-                            copied += len(chunk)
-                            if copied > self.max_file_bytes:
-                                raise ValueError(f"model ZIP member exceeds size limit: {name}")
-                            destination.write(chunk)
-                    if copied != item.file_size:
-                        raise ValueError(f"model ZIP member size mismatch: {name}")
-                bad_member = archive.testzip()
-                if bad_member is not None:
-                    raise ValueError(f"model ZIP CRC check failed: {bad_member}")
-            return self._collect_and_store(staging, "uploaded_model_zip")
+            self._extract_zip(zip_path, staging)
+            return self._collect_and_store(staging, "uploaded_model_zip", model_id)
 
-    def _collect_and_store(self, staging: Path, source: str):
+    def _extract_zip(self, zip_path: Path, destination: Path) -> None:
+        try:
+            archive = zipfile.ZipFile(zip_path, "r")
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise ValueError("model package is not a valid ZIP file") from exc
+
+        destination.mkdir(parents=True, exist_ok=True)
+        with archive:
+            members = archive.infolist()
+            files = [item for item in members if not item.is_dir()]
+            if not files or len(files) > self.max_files:
+                raise ValueError("model ZIP contains no files or exceeds the file-count limit")
+            total = 0
+            seen = set()
+            for item in members:
+                name = item.filename
+                relative = PurePosixPath(name)
+                mode = item.external_attr >> 16
+                if (
+                    relative.is_absolute()
+                    or ".." in relative.parts
+                    or chr(92) in name
+                    or any(":" in part or "\x00" in part for part in relative.parts)
+                ):
+                    raise ValueError("model ZIP contains an unsafe member path")
+                normalized = relative.as_posix()
+                if normalized in seen:
+                    raise ValueError("model ZIP contains duplicate member paths")
+                seen.add(normalized)
+                if stat.S_ISLNK(mode):
+                    raise ValueError("symbolic links are not accepted in model ZIPs")
+                if item.is_dir():
+                    continue
+                if item.flag_bits & 0x1:
+                    raise ValueError("encrypted model ZIP members are not supported")
+                if item.file_size > self.max_file_bytes:
+                    raise ValueError(f"model ZIP member exceeds size limit: {name}")
+                if item.compress_size and item.file_size / item.compress_size > 1000:
+                    raise ValueError(f"model ZIP member exceeds compression-ratio limit: {name}")
+                total += item.file_size
+                if total > self.max_total_bytes:
+                    raise ValueError("model ZIP exceeds the total uncompressed size limit")
+                target = destination.joinpath(*relative.parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                resolved = target.resolve()
+                if destination.resolve() not in resolved.parents:
+                    raise ValueError("model ZIP path escaped the staging directory")
+                with archive.open(item, "r") as source, target.open("xb") as output:
+                    copied = 0
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        copied += len(chunk)
+                        if copied > self.max_file_bytes:
+                            raise ValueError(f"model ZIP member exceeds size limit: {name}")
+                        output.write(chunk)
+                if copied != item.file_size:
+                    raise ValueError(f"model ZIP member size mismatch: {name}")
+            bad_member = archive.testzip()
+            if bad_member is not None:
+                raise ValueError(f"model ZIP CRC check failed: {bad_member}")
+
+    def _collect_and_store(self, staging: Path, source: str, model_id: str | None = None):
         root = staging.resolve()
         files = []
         total = 0
@@ -116,8 +164,12 @@ class DriveImporter:
                 parsed = validate_json_bytes(path.read_bytes())
                 if path.name.casefold() == "metadata.json" and isinstance(parsed, dict):
                     json_metadata.append(parsed)
+
         checkpoints = [p for p in files if p.suffix.lower() in {".pth", ".pt"}]
         indexes = [p for p in files if p.suffix.lower() == ".index"]
+        if model_id is not None and len(checkpoints) != 1:
+            raise ValueError("an explicit model_id can only be assigned when the import contains exactly one checkpoint")
+
         records = []
         for checkpoint in checkpoints:
             checkpoint_inspection = validate_checkpoint_header(checkpoint)
@@ -132,11 +184,13 @@ class DriveImporter:
             else:
                 matched_index = None
                 index_pairing = "unmatched_or_ambiguous"
+
             target_dir = self.cache_dir / digest[:16]
             target_dir.mkdir(parents=True, exist_ok=True)
             target_checkpoint = target_dir / checkpoint.name
             if not target_checkpoint.exists():
                 shutil.copy2(checkpoint, target_checkpoint)
+
             target_index = None
             index_hash = None
             index_inspection = {"status": "not_present"}
@@ -156,6 +210,7 @@ class DriveImporter:
                         "reason": str(exc),
                         "inspection_level": "none",
                     }
+
             checkpoint_tensor_info = checkpoint_inspection.get("tensor_inspection", {})
             checkpoint_dimension = checkpoint_tensor_info.get("phone_embedding_dimension")
             index_dimension = index_inspection.get("dimension")
@@ -165,8 +220,9 @@ class DriveImporter:
                 dimension_comparison = "match_header_only"
             else:
                 dimension_comparison = "mismatch"
+
             record = {
-                "id": f"rvc-{digest[:12]}",
+                "id": model_id or f"rvc-{digest[:12]}",
                 "name": checkpoint.stem,
                 "format": checkpoint.suffix.lower(),
                 "checkpoint_path": str(target_checkpoint.resolve()),
