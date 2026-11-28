@@ -9,6 +9,9 @@ class Settings:
     data_dir: Path
     audio_cpp_bin: Path
     rvc_base_model: Path
+    rvc_backend: str
+    applio_root: Path
+    applio_python: str
     max_upload_bytes: int
     max_audio_seconds: int
     queue_size: int
@@ -21,11 +24,17 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        backend = os.getenv("JULIETTE_RVC_BACKEND", "audiocpp").strip().lower()
+        if backend not in {"audiocpp", "applio"}:
+            raise ValueError("JULIETTE_RVC_BACKEND must be 'audiocpp' or 'applio'")
         return cls(
             api_key=os.getenv("JULIETTE_API_KEY", ""),
             data_dir=Path(os.getenv("JULIETTE_DATA_DIR", "/data")),
             audio_cpp_bin=Path(os.getenv("AUDIOCPP_BIN", "/opt/audio.cpp/build/bin/audiocpp_cli")),
             rvc_base_model=Path(os.getenv("RVC_BASE_MODEL", "/models/RVC-GGUF/rvc-f16.gguf")),
+            rvc_backend=backend,
+            applio_root=Path(os.getenv("APPLIO_ROOT", "/opt/Applio")),
+            applio_python=os.getenv("APPLIO_PYTHON", ""),
             max_upload_bytes=int(os.getenv("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024))),
             max_audio_seconds=int(os.getenv("MAX_AUDIO_SECONDS", "120")),
             queue_size=int(os.getenv("CONVERSION_QUEUE_SIZE", "4")),
