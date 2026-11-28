@@ -274,3 +274,59 @@ def test_static_tensor_pickle_rejects_storage_size_mismatch():
         assert "byte size" in str(exc)
     else:
         raise AssertionError("mismatched tensor storage size was accepted")
+
+
+def test_model_readiness_reports_local_prerequisites_and_hash(tmp_path):
+    from juliette_rvc.validation import sha256_file
+
+    cfg = settings(tmp_path)
+    cfg.audio_cpp_bin.write_bytes(b"cli")
+    cfg.audio_cpp_bin.chmod(0o755)
+    cfg.rvc_base_model.write_bytes(b"base")
+    checkpoint = tmp_path / "voice.pth"
+    checkpoint.write_bytes(b"checkpoint")
+
+    catalog = ModelCatalog(tmp_path / "catalog.json")
+    catalog.add_many([{
+        "id": "voice-ready",
+        "name": "voice-ready",
+        "checkpoint_path": str(checkpoint),
+        "checkpoint_sha256": sha256_file(checkpoint),
+        "verification": {"conversion_verified": False},
+        "checkpoint_inspection": {
+            "tensor_inspection": {"inspection_level": "symbolic_tensor_metadata"}
+        },
+        "index_validation": "unverified",
+    }])
+    catalog.activate("voice-ready")
+    app = create_app(cfg, backend=object(), catalog=catalog)
+
+    with TestClient(app) as client:
+        headers = {"X-API-Key": "test-secret"}
+        response = client.get("/v1/models/voice-ready/readiness", headers=headers)
+        assert response.status_code == 200
+        report = response.json()
+        assert report["ready_to_attempt"] is True
+        assert report["blockers"] == []
+        assert report["checks"]["checkpoint_hash_matches"] is True
+        assert report["conversion_verified"] is False
+        assert report["inference_compatibility"] == "unverified"
+
+        checkpoint.write_bytes(b"changed")
+        response = client.get("/v1/models/voice-ready/readiness", headers=headers)
+        report = response.json()
+        assert report["ready_to_attempt"] is False
+        assert "checkpoint_hash_matches" in report["blockers"]
+
+
+def test_model_readiness_requires_api_key_and_known_model(tmp_path):
+    cfg = settings(tmp_path)
+    catalog = ModelCatalog(tmp_path / "catalog.json")
+    app = create_app(cfg, backend=object(), catalog=catalog)
+
+    with TestClient(app) as client:
+        assert client.get("/v1/models/missing/readiness").status_code == 401
+        assert client.get(
+            "/v1/models/missing/readiness",
+            headers={"X-API-Key": "test-secret"},
+        ).status_code == 404
