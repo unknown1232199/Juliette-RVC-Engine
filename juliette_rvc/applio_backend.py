@@ -50,6 +50,7 @@ class ApplioBackend:
         rms_mix_rate: float = 0.25,
         unvoiced_protection: float = 0.33,
         pitch_filter_radius: int = 3,
+        f0_method: str | None = None,
     ) -> bytes:
         if not self.entrypoint.is_file():
             raise RuntimeError("Applio core.py is missing; configure APPLIO_ROOT")
@@ -77,7 +78,7 @@ class ApplioBackend:
         if pitch_filter_radius != 3:
             raise ValueError("Applio CLI does not expose pitch_filter_radius; use the default 3")
 
-        f0_method = os.getenv("APPLIO_F0_METHOD", "rmvpe")
+        f0_method = f0_method or os.getenv("APPLIO_F0_METHOD", "rmvpe")
         if f0_method not in {
             "crepe", "rmvpe", "fcpe", "hybrid[crepe+rmvpe]",
             "hybrid[crepe+fcpe]", "hybrid[rmvpe+fcpe]",
