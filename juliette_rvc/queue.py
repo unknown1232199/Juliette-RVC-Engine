@@ -11,6 +11,7 @@ class Job:
     wav_bytes: bytes
     semitone_shift: int
     retrieval_blend: float
+    conversion_options: dict
     future: asyncio.Future
 
 
@@ -33,10 +34,10 @@ class ConversionQueue:
                 pass
             self.worker_task = None
 
-    async def submit(self, model: dict, wav_bytes: bytes, semitone_shift: int = 0, retrieval_blend: float = 0.0) -> bytes:
+    async def submit(self, model: dict, wav_bytes: bytes, semitone_shift: int = 0, retrieval_blend: float = 0.0, **conversion_options) -> bytes:
         loop = asyncio.get_running_loop()
         future = loop.create_future()
-        job = Job(model, wav_bytes, semitone_shift, retrieval_blend, future)
+        job = Job(model, wav_bytes, semitone_shift, retrieval_blend, conversion_options, future)
         try:
             self.queue.put_nowait(job)
         except asyncio.QueueFull as exc:
@@ -50,7 +51,7 @@ class ConversionQueue:
                 if job is None:
                     return
                 result = await self.backend.convert(
-                    job.model, job.wav_bytes, job.semitone_shift, job.retrieval_blend
+                    job.model, job.wav_bytes, job.semitone_shift, job.retrieval_blend, **job.conversion_options
                 )
                 if not job.future.done():
                     job.future.set_result(result)
