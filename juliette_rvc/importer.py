@@ -152,6 +152,7 @@ class DriveImporter:
                 "index_path": str(target_index.resolve()) if target_index else None,
                 "index_sha256": index_hash,
                 "index_pairing": index_pairing,
+                "index_validation": "unverified" if target_index else "not_present",
                 "active": False,
                 "source": source,
                 "backend_compatibility": "unverified",
