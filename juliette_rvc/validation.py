@@ -38,11 +38,9 @@ def validate_json_bytes(data: bytes, max_bytes: int = 1024 * 1024):
     return value
 
 
-def validate_checkpoint_header(path) -> None:
-    # Static container check only; no pickle or tensor deserialization occurs.
-    with open(path, "rb") as stream:
-        if stream.read(4) != b"PK\x03\x04":
-            raise ValueError("checkpoint is not a supported ZIP-based .pth/.pt file")
+def validate_checkpoint_header(path) -> dict:
+    # Static ZIP/pickle inspection only; no pickle execution or tensor deserialization occurs.
+    return inspect_checkpoint_container(path)
 
 
 def validate_wav(data: bytes, max_bytes: int, max_seconds: int) -> WavInfo:
