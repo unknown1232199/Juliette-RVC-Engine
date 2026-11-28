@@ -1,6 +1,6 @@
 # Juliette RVC Engine
 
-Modular, CPU-first RVC v2 service scaffold for Juliette. This repository contains the API, a bounded conversion queue, a conservative model catalog/importer, and an adapter for a pinned `audio.cpp` CLI.
+Modular, CPU-first RVC v2 service scaffold for Juliette. This repository contains the API, a bounded conversion queue, a conservative model catalog/importer, with a pinned `audio.cpp` CLI by default and an optional Applio subprocess adapter.
 
 **Inference is intentionally gated.** No model is active after import. Conversion stays unavailable until an operator explicitly activates a model and provides a compatible audio.cpp RVC GGUF base package and CLI binary. Kasane Teto compatibility has not been demonstrated.
 

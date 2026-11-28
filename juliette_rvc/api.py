@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import Response
 
 from .backend import AudioCppBackend
+from .applio_backend import ApplioBackend
 from .catalog import ModelCatalog
 from .config import Settings
 from .queue import ConversionQueue
@@ -28,10 +29,17 @@ def _public_model_record(model: dict) -> dict:
 
 def create_app(settings: Settings | None = None, backend=None, catalog=None) -> FastAPI:
     settings = settings or Settings.from_env()
-    backend = backend or AudioCppBackend(
-        settings.audio_cpp_bin, settings.rvc_base_model, settings.worker_timeout_seconds,
-        settings.max_upload_bytes, settings.max_audio_seconds,
-    )
+    if backend is None:
+        if settings.rvc_backend == "applio":
+            backend = ApplioBackend(
+                settings.applio_root, settings.applio_python, settings.worker_timeout_seconds,
+                settings.max_upload_bytes, settings.max_audio_seconds,
+            )
+        else:
+            backend = AudioCppBackend(
+                settings.audio_cpp_bin, settings.rvc_base_model, settings.worker_timeout_seconds,
+                settings.max_upload_bytes, settings.max_audio_seconds,
+            )
     queue = ConversionQueue(backend, maxsize=settings.queue_size)
 
     @asynccontextmanager
@@ -58,18 +66,25 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
 
     @app.get("/health")
     async def health():
-        binary_exists = settings.audio_cpp_bin.is_file()
-        binary_executable = binary_exists and os.access(settings.audio_cpp_bin, os.X_OK)
-        base_model_exists = settings.rvc_base_model.is_file()
-        ready = binary_executable and base_model_exists
-        return {
-            "status": "ok" if ready else "degraded",
-            "queue_depth": queue.queue.qsize(),
-            "backend": "audio.cpp-cpu",
-            "checks": {
+        if settings.rvc_backend == "applio":
+            checks = backend.health_checks()
+            backend_ready = all(checks.values())
+            backend_label = "applio-subprocess"
+        else:
+            binary_exists = settings.audio_cpp_bin.is_file()
+            binary_executable = binary_exists and os.access(settings.audio_cpp_bin, os.X_OK)
+            base_model_exists = settings.rvc_base_model.is_file()
+            checks = {
                 "audio_cpp_binary_executable": binary_executable,
                 "rvc_base_model_exists": base_model_exists,
-            },
+            }
+            backend_ready = all(checks.values())
+            backend_label = "audio.cpp-cpu"
+        return {
+            "status": "ok" if backend_ready else "degraded",
+            "queue_depth": queue.queue.qsize(),
+            "backend": backend_label,
+            "checks": checks,
         }
 
     @app.get("/v1/models", dependencies=[Depends(require_api_key)])
@@ -94,17 +109,22 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
             except OSError:
                 hash_matches = False
 
-        binary_exists = settings.audio_cpp_bin.is_file()
-        binary_executable = binary_exists and os.access(settings.audio_cpp_bin, os.X_OK)
-        base_model_exists = settings.rvc_base_model.is_file()
-        checks = {
-            "model_active": bool(model.get("active", False)),
-            "audio_cpp_binary_exists": binary_exists,
-            "audio_cpp_binary_executable": binary_executable,
-            "rvc_base_model_exists": base_model_exists,
+        checks = {"model_active": bool(model.get("active", False))}
+        if settings.rvc_backend == "applio":
+            checks.update(backend.health_checks())
+        else:
+            binary_exists = settings.audio_cpp_bin.is_file()
+            binary_executable = binary_exists and os.access(settings.audio_cpp_bin, os.X_OK)
+            base_model_exists = settings.rvc_base_model.is_file()
+            checks.update({
+                "audio_cpp_binary_exists": binary_exists,
+                "audio_cpp_binary_executable": binary_executable,
+                "rvc_base_model_exists": base_model_exists,
+            })
+        checks.update({
             "checkpoint_exists": checkpoint_exists,
             "checkpoint_hash_matches": hash_matches,
-        }
+        })
         blockers = [name for name, passed in checks.items() if not passed]
         verification = model.get("verification") or {}
         tensor_inspection = (model.get("checkpoint_inspection") or {}).get("tensor_inspection") or {}
