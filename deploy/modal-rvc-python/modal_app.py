@@ -13,6 +13,7 @@ import modal
 
 APP_NAME = "juliette-rvc-python"
 MODEL_DIR = "/models"
+MODEL_IDS = {"kasane-teto", "kasane-teto-synthv-rvc-v2"}
 MODEL_ID = "kasane-teto-synthv-rvc-v2"
 CHECKPOINT_PATH = Path(MODEL_DIR) / "kasane_teto.pth"
 INDEX_PATH = Path(MODEL_DIR) / "kasane_teto.index"
@@ -204,7 +205,7 @@ class RVCService:
             x_api_key: str | None = Header(default=None),
         ):
             authorize(x_api_key)
-            if model_id != MODEL_ID:
+            if model_id not in MODEL_IDS:
                 raise HTTPException(status_code=404, detail="Unknown model_id")
             if not self.model_loaded:
                 raise HTTPException(status_code=503, detail="Kasane Teto model is not loaded")
