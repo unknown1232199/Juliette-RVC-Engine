@@ -19,7 +19,7 @@ class AudioCppBackend:
         self.max_upload_bytes = max_upload_bytes
         self.max_audio_seconds = max_audio_seconds
 
-    async def convert(self, model: dict, wav_bytes: bytes, semitone_shift: int = 0, retrieval_blend: float = 0.0) -> bytes:
+    async def convert(self, model: dict, wav_bytes: bytes, semitone_shift: int = 0, retrieval_blend: float = 0.0, speaker_id: int = 0, output_sample_rate: int = 0, rms_mix_rate: float = 0.25, unvoiced_protection: float = 0.33, pitch_filter_radius: int = 3) -> bytes:
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
             raise RuntimeError("audio.cpp CLI binary is not installed or executable")
         if not self.base_model.is_file():
@@ -36,6 +36,16 @@ class AudioCppBackend:
         if index_path is not None and model.get("index_sha256"):
             if not index_path.is_file() or sha256_file(index_path) != model["index_sha256"]:
                 raise RuntimeError("retrieval index failed SHA-256 integrity verification")
+        if not 0 <= speaker_id <= 255:
+            raise ValueError("speaker_id must be between 0 and 255")
+        if output_sample_rate != 0 and not 16000 <= output_sample_rate <= 48000:
+            raise ValueError("output_sample_rate must be 0 or between 16000 and 48000")
+        if not 0.0 <= rms_mix_rate <= 1.0:
+            raise ValueError("rms_mix_rate must be between 0 and 1")
+        if not 0.0 <= unvoiced_protection <= 1.0:
+            raise ValueError("unvoiced_protection must be between 0 and 1")
+        if not 0 <= pitch_filter_radius <= 7:
+            raise ValueError("pitch_filter_radius must be between 0 and 7")
         validate_wav(wav_bytes, self.max_upload_bytes, self.max_audio_seconds)
 
         with tempfile.TemporaryDirectory(prefix="juliette-rvc-job-") as temp:
@@ -49,6 +59,11 @@ class AudioCppBackend:
                 "--audio", str(input_path), "--out", str(output_path),
                 "--request-option", f"voice_model_path={checkpoint}",
                 "--request-option", f"semitone_shift={int(semitone_shift)}",
+                "--request-option", f"speaker_id={int(speaker_id)}",
+                "--request-option", f"output_sample_rate={int(output_sample_rate)}",
+                "--request-option", f"rms_mix_rate={rms_mix_rate:.3f}",
+                "--request-option", f"unvoiced_protection={unvoiced_protection:.3f}",
+                "--request-option", f"pitch_filter_radius={int(pitch_filter_radius)}",
                 "--session-option", "rvc.voice_cache_slots=1",
             ]
             if index_path is not None and retrieval_blend > 0:
