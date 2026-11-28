@@ -13,7 +13,7 @@ _ALLOWED_GLOBALS = {
     "torch._utils._rebuild_parameter",
     "torch._utils._rebuild_device_tensor_from_numpy",
 }
-_STORAGE_GLOBAL = re.compile(r"torch\\.[A-Za-z0-9_.]*Storage\\Z")
+_STORAGE_GLOBAL = re.compile("^torch[.][A-Za-z0-9_.]*Storage$")
 _FORBIDDEN_OPCODES = {"EXT1", "EXT2", "EXT4", "PERSID", "NEXT_BUFFER", "READONLY_BUFFER"}
 
 
@@ -38,7 +38,7 @@ def inspect_checkpoint_container(path, max_entries: int = 10000, max_uncompresse
         for member in members:
             name = member.filename
             posix = PurePosixPath(name)
-            if posix.is_absolute() or ".." in posix.parts or "\\\\" in name:
+            if posix.is_absolute() or ".." in posix.parts or chr(92) in name:
                 raise ValueError("checkpoint ZIP contains an unsafe member path")
             if name in names:
                 raise ValueError("checkpoint ZIP contains duplicate member names")
