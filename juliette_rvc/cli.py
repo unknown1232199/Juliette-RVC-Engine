@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     settings = Settings.from_env()
     importer = DriveImporter(
-        args.url, settings.data_dir / "models",
+        args.url if args.command == "import-drive" else "", settings.data_dir / "models",
         settings.max_model_file_bytes, settings.max_import_total_bytes, settings.max_import_files,
     )
     records = importer.import_zip(args.path) if args.command == "import-zip" else importer.import_folder()
