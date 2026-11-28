@@ -28,6 +28,18 @@ Explicitly activates one imported model. Imported models start inactive.
 
 Deactivates a model.
 
+## Drive library import
+
+`POST /v1/library/drive/import`
+
+Authenticated with `X-API-Key`. Multipart form fields:
+- `folder_url` (required): shared HTTPS Google Drive folder URL.
+- `model_id` (optional): stable catalog ID; accepted only when the folder resolves to exactly one checkpoint.
+
+The endpoint downloads the folder, safely extracts ZIP archives found inside it, statically inspects supported `.pth/.pt` checkpoints, hashes assets, stores them in the persistent model cache, and adds inactive records to the catalog. When importing the single Teto checkpoint, pass `model_id=kasane-teto-synthv-rvc-v2` so it matches the Discord bot's local model ID.
+
+The endpoint never activates imported models. It returns the imported public records and `all_models_inactive: true`. Google Drive sharing/quota failures return an error; the folder must be accessible to the service host.
+
 ## Convert
 
 `POST /v1/rvc/convert`

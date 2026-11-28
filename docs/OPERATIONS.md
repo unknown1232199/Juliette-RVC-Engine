@@ -26,17 +26,20 @@ Install the pinned dependencies, then run:
 ```sh
 python -m juliette_rvc.cli import-drive --url "https://drive.google.com/drive/folders/SHARED_FOLDER_ID"
 
+# Assign the bot-compatible ID when the folder contains exactly one checkpoint:
+python -m juliette_rvc.cli import-drive --url "https://drive.google.com/drive/folders/SHARED_FOLDER_ID" --model-id kasane-teto-synthv-rvc-v2
+
 # Or import a local ZIP package containing a .pth/.pt and optional .index:
 python -m juliette_rvc.cli import-zip --path "/path/to/model-package.zip"
 ```
 
-The importer downloads into a temporary staging directory, rejects symlinks/path escapes, checks file-count and size limits, validates JSON syntax without executing it, computes SHA-256 hashes, and copies accepted assets into a persistent content-addressed cache. ZIP imports use the same staging/cache flow and additionally reject unsafe paths, symlinks, encrypted entries, excessive compression ratios, and oversized uncompressed contents.
+The importer downloads into a temporary staging directory, rejects symlinks/path escapes, checks file-count and size limits, validates JSON syntax without executing it, computes SHA-256 hashes, and copies accepted assets into a persistent content-addressed cache. ZIP imports use the same staging/cache flow and additionally reject unsafe paths, duplicate entries, symlinks, encrypted entries, excessive compression ratios, and oversized uncompressed contents. ZIP archives found inside a Drive folder are extracted into isolated staging subdirectories before checkpoint discovery. An optional explicit model ID is accepted only when the import contains exactly one checkpoint.
 
 A `.pth` / `.pt` checkpoint must be a ZIP-based PyTorch checkpoint containing exactly one `data.pkl`. The importer checks ZIP paths, duplicate entries, encryption, uncompressed size, compression ratio, CRCs, and scans pickle opcodes plus referenced globals against a narrow allowlist. It does not execute pickle, import checkpoint globals, call `torch.load`, or deserialize tensors. The static inspector symbolically interprets a deliberately small subset of pickle opcodes without executing them. For supported PyTorch tensor rebuild records, it extracts tensor names, shapes, strides, storage dtypes, and verifies each referenced storage entry's byte length against its declared element count. It reports a candidate RVC version from `enc_p.emb_phone.weight` (256 = v1, 768 = v2) and whether an `enc_p.emb_pitch.weight` tensor exists. Unsupported pickle constructs fail closed to `unsupported_static_pickle_subset`; the inspector still does not establish sample rate, vocoder, embedder, or loader compatibility. Architecture detection is a static structural clue, not proof of inference compatibility.
 
 A `.index` is paired by exact basename, or as the only checkpoint/index pair in a single imported package. For FAISS `IndexIVFFlat` files, the importer reads only the fixed header (`IwFl`) and reports the feature dimension, vector count, IVF list count, and probe count. It does not deserialize the index or inspect the quantizer, inverted lists, vector payload, or complete-file consistency. Other FAISS index types are reported as unsupported/unreadable by this narrow inspector. This is a header observation, not a compatibility verdict: `index_validation` remains `unverified`, and the backend refuses nonzero `retrieval_blend` until the full index structure and checkpoint feature dimensions have both been validated. Filename or package co-location is not proof that an index matches a checkpoint.
 
-Every imported record is inactive. Review the catalog, inspect provenance and licensing, and activate explicitly through the authenticated API before use.
+Every imported record is inactive. Review the catalog, inspect provenance and licensing, and activate explicitly through the authenticated API before use. The authenticated `POST /v1/library/drive/import` endpoint performs the same Drive import on the running service and can assign a stable ID when exactly one checkpoint is present.
 
 **Import note:** the Drive folder downloader obtains the folder contents before post-download file-size accounting. Run imports only against a folder you control and keep its contents within the configured limits. Do not treat these limits as a hard network-transfer cap.
 

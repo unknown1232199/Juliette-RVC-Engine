@@ -13,6 +13,7 @@ from .backend import AudioCppBackend
 from .applio_backend import ApplioBackend
 from .catalog import ModelCatalog
 from .config import Settings
+from .importer import DriveImporter
 from .queue import ConversionQueue
 from .validation import sha256_file, validate_wav
 
@@ -154,6 +155,33 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
         if model is None:
             raise HTTPException(status_code=404, detail="model not found")
         return {"data": _public_model_record(model)}
+
+    @app.post("/v1/library/drive/import", dependencies=[Depends(require_api_key)])
+    async def import_drive_library(
+        folder_url: str = Form(...),
+        model_id: str | None = Form(default=None),
+    ):
+        importer = DriveImporter(
+            folder_url,
+            settings.data_dir / "models",
+            settings.max_model_file_bytes,
+            settings.max_import_total_bytes,
+            settings.max_import_files,
+        )
+        try:
+            records = await asyncio.to_thread(importer.import_folder, model_id)
+            if not records:
+                raise HTTPException(status_code=422, detail="Drive folder contains no supported RVC checkpoints")
+            catalog.add_many(records)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {
+            "imported": len(records),
+            "data": [_public_model_record(item) for item in records],
+            "all_models_inactive": True,
+        }
 
     @app.post("/v1/rvc/convert", dependencies=[Depends(require_api_key)])
     async def convert(
