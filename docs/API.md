@@ -14,6 +14,12 @@ Returns service and queue status. This endpoint intentionally exposes no model p
 
 Returns `{"data":[...]}` with model IDs, names, hashes, active state, and local cache paths. Treat this response as private operational data.
 
+`GET /v1/models/{model_id}/readiness`
+
+Returns an authenticated preflight report without exposing local paths. It checks that the model is active, the audio.cpp CLI exists and is executable, the RVC GGUF base model exists, the checkpoint exists, and its SHA-256 matches the catalog. The response includes blockers, the static inspection level, index-validation state, and whether a real conversion has been verified.
+
+`ready_to_attempt: true` means only that local prerequisites passed. It does **not** guarantee that audio.cpp accepts the checkpoint or that WAV inference succeeds. A model remains `inference_compatibility: unverified` until a real conversion has been verified.
+
 `PUT /v1/models/{model_id}/activate`
 
 Explicitly activates one imported model. Imported models start inactive.
