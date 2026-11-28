@@ -1,6 +1,7 @@
 import asyncio
 import io
 import wave
+import zipfile
 
 from fastapi.testclient import TestClient
 
@@ -8,7 +9,7 @@ from juliette_rvc.api import create_app
 from juliette_rvc.catalog import ModelCatalog
 from juliette_rvc.config import Settings
 from juliette_rvc.queue import ConversionQueue
-from juliette_rvc.validation import validate_json_bytes, validate_wav
+from juliette_rvc.validation import validate_checkpoint_header, validate_json_bytes, validate_wav
 
 
 def wav_bytes():
@@ -102,3 +103,41 @@ def test_bounded_queue_runs_job():
         finally:
             await queue.close()
     asyncio.run(run())
+
+
+
+def test_checkpoint_container_static_inspection(tmp_path):
+    path = tmp_path / "voice.pth"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("voice/data.pkl", b"\\x80\\x02}q\\x00.")
+        archive.writestr("voice/byteorder", b"little")
+    report = validate_checkpoint_header(path)
+    assert report["container"] == "pytorch_zip"
+    assert report["inspection_level"] == "container_and_pickle_allowlist"
+    assert report["architecture_verified"] is False
+
+
+def test_checkpoint_rejects_unsafe_pickle_global(tmp_path):
+    path = tmp_path / "bad.pth"
+    payload = b"\\x80\\x02cposix\\nsystem\\n."
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("bad/data.pkl", payload)
+    try:
+        validate_checkpoint_header(path)
+    except ValueError as exc:
+        assert "non-allowlisted global" in str(exc)
+    else:
+        raise AssertionError("unsafe pickle global was accepted")
+
+
+def test_checkpoint_rejects_zip_slip_member(tmp_path):
+    path = tmp_path / "slip.pth"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("../escape", b"x")
+        archive.writestr("slip/data.pkl", b"\\x80\\x02}q\\x00.")
+    try:
+        validate_checkpoint_header(path)
+    except ValueError as exc:
+        assert "unsafe member path" in str(exc)
+    else:
+        raise AssertionError("unsafe ZIP member path was accepted")
