@@ -207,3 +207,70 @@ def test_faiss_header_rejects_unknown_or_truncated_index(tmp_path):
         assert "unsupported FAISS index type" in str(exc)
     else:
         raise AssertionError("unknown FAISS index type was accepted")
+
+
+def test_static_tensor_pickle_metadata_and_storage_size():
+    from juliette_rvc.pickle_static import inspect_checkpoint_tensors
+
+    raw = (
+        b"\\x80\\x02}"
+        b"("
+        b"U\\x06weight"
+        b"ctorch._utils\\n_rebuild_tensor\\n"
+        b"("
+        b"("
+        b"U\\x07storage"
+        b"ctorch\\nFloatStorage\\n"
+        b"U\\x010"
+        b"U\\x03cpu"
+        b"K\\x04"
+        b"tQ"
+        b"K\\x00"
+        b"K\\x02K\\x02\\x86"
+        b"K\\x02K\\x01\\x86"
+        b"tR"
+        b"u."
+    )
+    report = inspect_checkpoint_tensors(
+        raw,
+        {"model/data.pkl": len(raw), "model/data/0": 16},
+        "model/data.pkl",
+    )
+    assert report["tensor_count"] == 1
+    assert report["tensors"][0]["shape"] == [2, 2]
+    assert report["tensors"][0]["dtype"] == "FloatStorage"
+    assert report["storage_sizes_verified"] is True
+
+
+def test_static_tensor_pickle_rejects_storage_size_mismatch():
+    from juliette_rvc.pickle_static import inspect_checkpoint_tensors
+
+    raw = (
+        b"\\x80\\x02}"
+        b"("
+        b"U\\x06weight"
+        b"ctorch._utils\\n_rebuild_tensor\\n"
+        b"("
+        b"("
+        b"U\\x07storage"
+        b"ctorch\\nFloatStorage\\n"
+        b"U\\x010"
+        b"U\\x03cpu"
+        b"K\\x04"
+        b"tQ"
+        b"K\\x00"
+        b"K\\x02K\\x02\\x86"
+        b"K\\x02K\\x01\\x86"
+        b"tR"
+        b"u."
+    )
+    try:
+        inspect_checkpoint_tensors(
+            raw,
+            {"model/data.pkl": len(raw), "model/data/0": 12},
+            "model/data.pkl",
+        )
+    except ValueError as exc:
+        assert "byte size" in str(exc)
+    else:
+        raise AssertionError("mismatched tensor storage size was accepted")
