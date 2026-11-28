@@ -93,8 +93,9 @@ class ApplioBackend:
         if embedder_model == "custom":
             raise ValueError("custom embedder requires an explicit model path, which is not configured")
 
-        index_path = Path(model["index_path"]) if model.get("index_path") else None
+        index_path = None
         if retrieval_blend > 0:
+            index_path = Path(model["index_path"]) if model.get("index_path") else None
             if index_path is None or not index_path.is_file():
                 raise ValueError("retrieval blend requires a paired .index file")
             if model.get("index_validation") != "dimension_verified":
