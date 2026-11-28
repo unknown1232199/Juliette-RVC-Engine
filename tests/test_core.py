@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from juliette_rvc.api import create_app
 from juliette_rvc.catalog import ModelCatalog
 from juliette_rvc.config import Settings
+from juliette_rvc.faiss_index import inspect_faiss_ivf_flat_header
 from juliette_rvc.queue import ConversionQueue
 from juliette_rvc.validation import validate_checkpoint_header, validate_json_bytes, validate_wav
 
@@ -178,3 +179,31 @@ def test_import_zip_rejects_path_traversal(tmp_path):
         assert "unsafe member path" in str(exc)
     else:
         raise AssertionError("unsafe ZIP path was accepted")
+
+
+
+def test_faiss_ivf_flat_header_is_read_without_deserialization(tmp_path):
+    import struct
+
+    path = tmp_path / "voice.index"
+    header = b"IwFl" + struct.pack("<iqqq?i", 768, 5221, 1 << 20, 1 << 20, True, 1)
+    header += struct.pack("<Qi", 133, 1)
+    path.write_bytes(header + b"unparsed-index-body")
+    report = inspect_faiss_ivf_flat_header(path)
+    assert report["format"] == "faiss_indexivfflat"
+    assert report["dimension"] == 768
+    assert report["vector_count"] == 5221
+    assert report["nlist"] == 133
+    assert report["inspection_level"] == "fixed_header_only"
+    assert report["complete_index_verified"] is False
+
+
+def test_faiss_header_rejects_unknown_or_truncated_index(tmp_path):
+    path = tmp_path / "bad.index"
+    path.write_bytes(b"not-faiss" + b"\\x00" * 64)
+    try:
+        inspect_faiss_ivf_flat_header(path)
+    except ValueError as exc:
+        assert "unsupported FAISS index type" in str(exc)
+    else:
+        raise AssertionError("unknown FAISS index type was accepted")
