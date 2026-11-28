@@ -16,6 +16,16 @@ from .queue import ConversionQueue
 from .validation import sha256_file, validate_wav
 
 
+def _public_model_record(model: dict) -> dict:
+    # Never expose server-local filesystem paths through the catalog API.
+    fields = (
+        "id", "name", "format", "active", "checkpoint_sha256", "index_sha256",
+        "index_pairing", "index_dimension_comparison", "index_validation",
+        "backend_compatibility", "verification", "checkpoint_inspection",
+    )
+    return {key: model[key] for key in fields if key in model}
+
+
 def create_app(settings: Settings | None = None, backend=None, catalog=None) -> FastAPI:
     settings = settings or Settings.from_env()
     backend = backend or AudioCppBackend(
@@ -36,7 +46,7 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
         finally:
             await queue.close()
 
-    app = FastAPI(title="Juliette RVC Engine", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Juliette RVC Engine", version="0.2.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.queue = queue
 
@@ -48,11 +58,23 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "queue_depth": queue.queue.qsize(), "backend": "audio.cpp-cpu"}
+        binary_exists = settings.audio_cpp_bin.is_file()
+        binary_executable = binary_exists and os.access(settings.audio_cpp_bin, os.X_OK)
+        base_model_exists = settings.rvc_base_model.is_file()
+        ready = binary_executable and base_model_exists
+        return {
+            "status": "ok" if ready else "degraded",
+            "queue_depth": queue.queue.qsize(),
+            "backend": "audio.cpp-cpu",
+            "checks": {
+                "audio_cpp_binary_executable": binary_executable,
+                "rvc_base_model_exists": base_model_exists,
+            },
+        }
 
     @app.get("/v1/models", dependencies=[Depends(require_api_key)])
     async def models():
-        return {"data": catalog.list_models()}
+        return {"data": [_public_model_record(item) for item in catalog.list_models()]}
 
     @app.get("/v1/models/{model_id}/readiness", dependencies=[Depends(require_api_key)])
     async def model_readiness(model_id: str):
@@ -104,14 +126,14 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
         model = catalog.activate(model_id)
         if model is None:
             raise HTTPException(status_code=404, detail="model not found")
-        return {"data": model}
+        return {"data": _public_model_record(model)}
 
     @app.put("/v1/models/{model_id}/deactivate", dependencies=[Depends(require_api_key)])
     async def deactivate(model_id: str):
         model = catalog.deactivate(model_id)
         if model is None:
             raise HTTPException(status_code=404, detail="model not found")
-        return {"data": model}
+        return {"data": _public_model_record(model)}
 
     @app.post("/v1/rvc/convert", dependencies=[Depends(require_api_key)])
     async def convert(
@@ -150,12 +172,25 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         try:
-            result = await queue.submit(model, wav_bytes, semitone_shift, retrieval_blend, speaker_id=speaker_id, output_sample_rate=output_sample_rate, rms_mix_rate=rms_mix_rate, unvoiced_protection=unvoiced_protection, pitch_filter_radius=pitch_filter_radius)
+            result = await queue.submit(
+                model, wav_bytes, semitone_shift, retrieval_blend,
+                speaker_id=speaker_id,
+                output_sample_rate=output_sample_rate,
+                rms_mix_rate=rms_mix_rate,
+                unvoiced_protection=unvoiced_protection,
+                pitch_filter_radius=pitch_filter_radius,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except RuntimeError as exc:
             if "queue is full" in str(exc):
                 raise HTTPException(status_code=429, detail=str(exc)) from exc
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        return Response(content=result, media_type="audio/wav", headers={"Content-Disposition": "attachment; filename=converted.wav"})
+        return Response(
+            content=result,
+            media_type="audio/wav",
+            headers={"Content-Disposition": "attachment; filename=converted.wav"},
+        )
 
     return app
 
