@@ -36,7 +36,7 @@ See [docs/API.md](docs/API.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md). The
 
 - No pickle execution and no `torch.load` use in this project.
 - Imported models are inactive by default.
-- Checkpoint/index matching is currently exact-basename only; ambiguous or unmatched indexes are not attached.
+- Checkpoint ZIPs receive static container/pickle-allowlist inspection only; tensor architecture and storage sizes are not yet inspected. Checkpoint/index matching is currently exact-basename only; ambiguous or unmatched indexes are not attached.
 - The conversion API exposes speaker selection and core pitch/output controls, but the pinned CLI must still be smoke-tested to confirm every option is accepted.
 - Upload size, WAV format, duration, import file size, catalog JSON, and queue depth are bounded.
 - The service does not download the audio.cpp binary or GGUF base model automatically.
