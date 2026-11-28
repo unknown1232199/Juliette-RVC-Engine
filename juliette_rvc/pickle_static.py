@@ -145,6 +145,7 @@ def _static_value(raw: bytes):
         elif name in {"BINPUT", "LONG_BINPUT", "PUT"}:
             memo[int(arg)] = stack[-1]
         elif name == "MEMOIZE":
+            next_memo = len(memo)
             memo[next_memo] = stack[-1]
             next_memo += 1
         elif name in {"BINGET", "LONG_BINGET", "GET"}:
@@ -193,11 +194,11 @@ def _static_value(raw: bytes):
     raise _UnsupportedPickle("pickle stream has no STOP opcode")
 
 
-def inspect_checkpoint_tensors(raw_pickle: bytes, zip_names: list[str], data_pickle_name: str) -> dict:
+def inspect_checkpoint_tensors(raw_pickle: bytes, zip_names: dict[str, int], data_pickle_name: str) -> dict:
     """Extract tensor metadata symbolically; no pickle execution or tensor allocation."""
     root, globals_seen = _static_value(raw_pickle)
     prefix = data_pickle_name.rsplit("/", 1)[0] if "/" in data_pickle_name else ""
-    storage_names = set(zip_names)
+    storage_sizes = dict(zip_names)
     tensors = []
 
     def walk(value, path, depth=0):
@@ -215,8 +216,11 @@ def inspect_checkpoint_tensors(raw_pickle: bytes, zip_names: list[str], data_pic
             if required_elements > value.storage.elements:
                 raise _UnsupportedPickle("tensor view exceeds its declared storage")
             storage_path = (prefix + "/" if prefix else "") + "data/" + value.storage.key
-            if storage_path not in storage_names:
+            if storage_path not in storage_sizes:
                 raise _UnsupportedPickle("tensor storage entry is missing from checkpoint ZIP")
+            declared_bytes = value.storage.elements * itemsize
+            if storage_sizes[storage_path] != declared_bytes:
+                raise _UnsupportedPickle("tensor storage byte size does not match its declared element count")
             tensors.append({
                 "name": path,
                 "shape": list(value.shape),
@@ -224,7 +228,7 @@ def inspect_checkpoint_tensors(raw_pickle: bytes, zip_names: list[str], data_pic
                 "dtype": value.storage.dtype,
                 "storage_key": value.storage.key,
                 "storage_bytes_required": required_elements * itemsize,
-                "storage_bytes_declared": value.storage.elements * itemsize,
+                "storage_bytes_declared": declared_bytes,
             })
         elif isinstance(value, dict):
             for key, child in value.items():
