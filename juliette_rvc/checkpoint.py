@@ -79,7 +79,7 @@ def inspect_checkpoint_container(path, max_entries: int = 10000, max_uncompresse
                     globals_seen.add(global_name)
                 elif opcode.name == "STACK_GLOBAL":
                     raise ValueError("checkpoint pickle uses STACK_GLOBAL; static allowlist resolution is unavailable")
-        except (ValueError, pickletools.UnpickleableError) as exc:
+        except ValueError as exc:
             raise ValueError(f"checkpoint pickle failed static inspection: {exc}") from exc
 
         bad_member = archive.testzip()
