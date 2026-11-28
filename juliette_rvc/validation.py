@@ -37,10 +37,9 @@ def validate_json_bytes(data: bytes, max_bytes: int = 1024 * 1024):
 
 
 def validate_checkpoint_header(path) -> None:
-    # audio.cpp's pinned RVC loader reads torch ZIP checkpoints. This is a
-    # static container check only; no pickle or tensor deserialization occurs.
+    # Static container check only; no pickle or tensor deserialization occurs.
     with open(path, "rb") as stream:
-        if stream.read(4) != b"PK\\x03\\x04":
+        if stream.read(4) != b"PK\x03\x04":
             raise ValueError("checkpoint is not a supported ZIP-based .pth/.pt file")
 
 
