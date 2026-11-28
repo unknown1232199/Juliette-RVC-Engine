@@ -14,6 +14,7 @@ from .applio_backend import ApplioBackend
 from .catalog import ModelCatalog
 from .config import Settings
 from .importer import DriveImporter
+from .huggingface_importer import HuggingFaceImporter
 from .queue import ConversionQueue
 from .validation import sha256_file, validate_wav
 
@@ -183,6 +184,34 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
             "all_models_inactive": True,
         }
 
+    @app.post("/v1/library/huggingface/import", dependencies=[Depends(require_api_key)])
+    async def import_huggingface_model(
+        repo_id: str = Form(...),
+        checkpoint_file: str = Form(...),
+        index_file: str | None = Form(default=None),
+        model_id: str = Form(...),
+    ):
+        importer = HuggingFaceImporter(
+            repo_id,
+            checkpoint_file,
+            index_file,
+            settings.data_dir / "models",
+            settings.max_model_file_bytes,
+            settings.max_import_total_bytes,
+        )
+        try:
+            record = await asyncio.to_thread(importer.import_model, model_id)
+            catalog.add_many([record])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {
+            "imported": 1,
+            "data": [_public_model_record(record)],
+            "all_models_inactive": True,
+        }
+
     @app.post("/v1/rvc/convert", dependencies=[Depends(require_api_key)])
     async def convert(
         model_id: str = Form(...),
@@ -194,6 +223,7 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
         rms_mix_rate: float = Form(0.25),
         unvoiced_protection: float = Form(0.33),
         pitch_filter_radius: int = Form(3),
+        f0_method: str | None = Form(default=None),
     ):
         if not -24 <= semitone_shift <= 24:
             raise HTTPException(status_code=422, detail="semitone_shift must be between -24 and 24")
@@ -205,8 +235,13 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
             raise HTTPException(status_code=422, detail="output_sample_rate must be 0 or between 16000 and 48000")
         if not 0.0 <= rms_mix_rate <= 1.0:
             raise HTTPException(status_code=422, detail="rms_mix_rate must be between 0 and 1")
-        if not 0.0 <= unvoiced_protection <= 1.0:
-            raise HTTPException(status_code=422, detail="unvoiced_protection must be between 0 and 1")
+        if not 0.0 <= unvoiced_protection <= 0.5:
+            raise HTTPException(status_code=422, detail="unvoiced_protection must be between 0 and 0.5")
+        if f0_method is not None:
+            if settings.rvc_backend != "applio":
+                raise HTTPException(status_code=422, detail="f0_method is configurable only with the Applio backend")
+            if f0_method not in {"crepe", "rmvpe", "fcpe", "hybrid[crepe+rmvpe]", "hybrid[crepe+fcpe]", "hybrid[rmvpe+fcpe]", "hybrid[crepe+rmvpe+fcpe]"}:
+                raise HTTPException(status_code=422, detail="unsupported f0_method")
         if not 0 <= pitch_filter_radius <= 7:
             raise HTTPException(status_code=422, detail="pitch_filter_radius must be between 0 and 7")
         model = catalog.get(model_id)
@@ -227,6 +262,7 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
                 rms_mix_rate=rms_mix_rate,
                 unvoiced_protection=unvoiced_protection,
                 pitch_filter_radius=pitch_filter_radius,
+                **({"f0_method": f0_method} if f0_method is not None else {}),
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
