@@ -109,7 +109,7 @@ def test_bounded_queue_runs_job():
 def test_checkpoint_container_static_inspection(tmp_path):
     path = tmp_path / "voice.pth"
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
-        archive.writestr("voice/data.pkl", b"\\x80\\x02}q\\x00.")
+        archive.writestr("voice/data.pkl", bytes.fromhex("80027d71002e"))
         archive.writestr("voice/byteorder", b"little")
     report = validate_checkpoint_header(path)
     assert report["container"] == "pytorch_zip"
@@ -119,7 +119,7 @@ def test_checkpoint_container_static_inspection(tmp_path):
 
 def test_checkpoint_rejects_unsafe_pickle_global(tmp_path):
     path = tmp_path / "bad.pth"
-    payload = b"\\x80\\x02cposix\\nsystem\\n."
+    payload = bytes.fromhex("800263706f7369780a73797374656d0a2e")
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
         archive.writestr("bad/data.pkl", payload)
     try:
@@ -134,7 +134,7 @@ def test_checkpoint_rejects_zip_slip_member(tmp_path):
     path = tmp_path / "slip.pth"
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as archive:
         archive.writestr("../escape", b"x")
-        archive.writestr("slip/data.pkl", b"\\x80\\x02}q\\x00.")
+        archive.writestr("slip/data.pkl", bytes.fromhex("80027d71002e"))
     try:
         validate_checkpoint_header(path)
     except ValueError as exc:
