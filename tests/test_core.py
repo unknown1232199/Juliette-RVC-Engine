@@ -87,7 +87,7 @@ def test_api_auth_and_inactive_gate(tmp_path):
 
 
 class FakeBackend:
-    async def convert(self, model, audio, semitone_shift, retrieval_blend):
+    async def convert(self, model, audio, semitone_shift, retrieval_blend, **conversion_options):
         await asyncio.sleep(0)
         return audio
 
@@ -97,7 +97,7 @@ def test_bounded_queue_runs_job():
         queue = ConversionQueue(FakeBackend(), maxsize=1)
         await queue.start()
         try:
-            result = await queue.submit({"id": "m"}, b"payload")
+            result = await queue.submit({"id": "m"}, b"payload", speaker_id=0, output_sample_rate=0)
             assert result == b"payload"
         finally:
             await queue.close()
