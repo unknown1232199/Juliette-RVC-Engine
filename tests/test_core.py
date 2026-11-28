@@ -390,3 +390,81 @@ def test_api_maps_backend_validation_errors_to_422(tmp_path):
         )
         assert response.status_code == 422
         assert "feature-dimension" in response.json()["detail"]
+
+
+def test_drive_folder_import_extracts_zip_and_assigns_stable_id(tmp_path, monkeypatch):
+    import shutil
+    from juliette_rvc.importer import DriveImporter
+
+    checkpoint = io.BytesIO()
+    with zipfile.ZipFile(checkpoint, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("voice/data.pkl", bytes.fromhex("80027d71002e"))
+
+    package = tmp_path / "teto-package.zip"
+    with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("Kasane Teto.pth", checkpoint.getvalue())
+
+    def fake_download_folder(url, output, **kwargs):
+        output_path = Path(output)
+        output_path.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(package, output_path / package.name)
+        return [str(output_path / package.name)]
+
+    monkeypatch.setattr("juliette_rvc.importer.gdown.download_folder", fake_download_folder)
+    importer = DriveImporter(
+        "https://drive.google.com/drive/folders/abcdefghijk",
+        tmp_path / "cache",
+        1024 * 1024,
+        2 * 1024 * 1024,
+        10,
+    )
+    records = importer.import_folder("kasane-teto-synthv-rvc-v2")
+
+    assert len(records) == 1
+    assert records[0]["id"] == "kasane-teto-synthv-rvc-v2"
+    assert records[0]["active"] is False
+    assert records[0]["verification"]["conversion_verified"] is False
+    assert Path(records[0]["checkpoint_path"]).is_file()
+
+
+def test_drive_import_api_is_authenticated_and_keeps_models_inactive(tmp_path, monkeypatch):
+    from juliette_rvc import api as api_module
+
+    cfg = settings(tmp_path)
+    catalog = ModelCatalog(tmp_path / "catalog.json")
+
+    class FakeDriveImporter:
+        def __init__(self, folder_url, cache_dir, max_file_bytes, max_total_bytes, max_files):
+            assert folder_url == "https://drive.google.com/drive/folders/abcdefghijk"
+
+        def import_folder(self, model_id=None):
+            assert model_id == "kasane-teto-synthv-rvc-v2"
+            return [{
+                "id": model_id,
+                "name": "Kasane Teto",
+                "format": ".pth",
+                "active": False,
+                "checkpoint_sha256": "a" * 64,
+                "verification": {"conversion_verified": False},
+                "backend_compatibility": "unverified",
+            }]
+
+    monkeypatch.setattr(api_module, "DriveImporter", FakeDriveImporter)
+    app = create_app(cfg, backend=object(), catalog=catalog)
+
+    with TestClient(app) as client:
+        url = "https://drive.google.com/drive/folders/abcdefghijk"
+        assert client.post(
+            "/v1/library/drive/import",
+            data={"folder_url": url, "model_id": "kasane-teto-synthv-rvc-v2"},
+        ).status_code == 401
+
+        response = client.post(
+            "/v1/library/drive/import",
+            headers={"X-API-Key": "test-secret"},
+            data={"folder_url": url, "model_id": "kasane-teto-synthv-rvc-v2"},
+        )
+        assert response.status_code == 200
+        assert response.json()["imported"] == 1
+        assert response.json()["all_models_inactive"] is True
+        assert catalog.get("kasane-teto-synthv-rvc-v2")["active"] is False
