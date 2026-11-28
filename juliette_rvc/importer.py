@@ -58,7 +58,7 @@ class DriveImporter:
             indexes = [p for p in files if p.suffix.lower() == ".index"]
             records = []
             for checkpoint in checkpoints:
-                validate_checkpoint_header(checkpoint)
+                checkpoint_inspection = validate_checkpoint_header(checkpoint)
                 digest = sha256_file(checkpoint)
                 same_stem = [idx for idx in indexes if idx.stem.casefold() == checkpoint.stem.casefold()]
                 matched_index = same_stem[0] if len(same_stem) == 1 else None
@@ -85,5 +85,11 @@ class DriveImporter:
                     "active": False,
                     "source": "google_drive_shared_folder",
                     "backend_compatibility": "unverified",
+                    "checkpoint_inspection": checkpoint_inspection,
+                    "verification": {
+                        "structure": "container_and_pickle_allowlist",
+                        "loader_accepted": False,
+                        "conversion_verified": False,
+                    },
                 })
             return records
