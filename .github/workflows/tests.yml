@@ -17,5 +17,6 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      - run: bash -n scripts/install_audio_cpp_runtime.sh
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
