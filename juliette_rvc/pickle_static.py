@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import math
 import pickletools
-import re
 from dataclasses import dataclass
 
 
@@ -171,6 +169,10 @@ def _static_value(raw: bytes):
                 raise _UnsupportedPickle("unsupported REDUCE target or arguments")
             if callable_ref.name == "collections.OrderedDict":
                 stack.append({})
+            elif callable_ref.name == "torch._utils._rebuild_parameter":
+                if not args or not isinstance(args[0], _Tensor):
+                    raise _UnsupportedPickle("parameter rebuild arguments are unsupported")
+                stack.append(args[0])
             elif callable_ref.name in _REBUILD:
                 if len(args) < 4 or not isinstance(args[0], _Storage):
                     raise _UnsupportedPickle("tensor rebuild arguments are unsupported")
