@@ -15,15 +15,7 @@ def _authorized(request: gr.Request) -> bool:
 
 
 @spaces.GPU(duration=30)
-def gpu_probe(request: gr.Request):
-    if not _authorized(request):
-        return {
-            "ok": False,
-            "error": "unauthorized",
-            "gpu_allocated": False,
-            "rvc_inference_ready": False,
-        }
-
+def _allocated_gpu_probe():
     if not torch.cuda.is_available():
         return {
             "ok": False,
@@ -43,6 +35,19 @@ def gpu_probe(request: gr.Request):
         "rvc_inference_ready": False,
         "note": "GPU allocation verified only; no RVC model was loaded and no audio was converted.",
     }
+
+
+def gpu_probe(request: gr.Request):
+    # Authenticate before entering the GPU-decorated function so invalid calls
+    # do not consume shared ZeroGPU allocation time.
+    if not _authorized(request):
+        return {
+            "ok": False,
+            "error": "unauthorized",
+            "gpu_allocated": False,
+            "rvc_inference_ready": False,
+        }
+    return _allocated_gpu_probe()
 
 
 with gr.Blocks(title="Juliette RVC ZeroGPU Probe") as demo:
