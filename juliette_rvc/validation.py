@@ -6,6 +6,8 @@ import json
 import wave
 from dataclasses import dataclass
 
+from .checkpoint import inspect_checkpoint_container
+
 
 @dataclass(frozen=True)
 class WavInfo:
