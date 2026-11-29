@@ -28,6 +28,10 @@ The upstream C++ `.pth` loader uses a restricted ZIP/pickle tensor reader (allow
 
 The Docker image packages the Python service only. Mount the separately built audio.cpp CLI and RVC GGUF model; no GPU, cloud deployment, or paid service is provisioned by this repository.
 
+## Optional TTS-WebUI provider
+
+The engine can proxy text-to-speech requests to a separately hosted TTS-WebUI instance through its OpenAI-compatible API. Configure `JULIETTE_TTS_BASE_URL` and, if enabled upstream, `JULIETTE_TTS_API_KEY`. This adds `POST /v1/tts/speech` without replacing the existing RVC backend. Send the returned audio to `POST /v1/rvc/convert` to apply a catalog-managed RVC model and its pitch controls. TTS-WebUI and its model extensions must be installed and hosted separately.
+
 ## API
 
 See [docs/API.md](docs/API.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md). The default API contract is `POST /v1/rvc/convert` with multipart WAV input and an `X-API-Key` header. The result is a WAV file.
