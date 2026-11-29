@@ -40,6 +40,32 @@ The endpoint downloads the folder, safely extracts ZIP archives found inside it,
 
 The endpoint never activates imported models. It returns the imported public records and `all_models_inactive: true`. Google Drive sharing/quota failures return an error; the folder must be accessible to the service host.
 
+## Text-to-speech via TTS-WebUI
+
+The optional TTS-WebUI provider is separate from the RVC conversion backend.
+
+`GET /v1/tts/status`
+
+Returns whether the provider URL and optional provider API key are configured. It does not claim that the remote service is reachable.
+
+`POST /v1/tts/speech`
+
+Authenticated with `X-API-Key`. JSON body:
+
+```json
+{
+  "model": "hexgrad/Kokoro-82M",
+  "voice": "af_heart",
+  "input": "Hello from Juliette."
+}
+```
+
+The `model` and `voice` values must match models and voices installed in TTS-WebUI. The endpoint proxies the request to TTS-WebUI's OpenAI-compatible `/v1/audio/speech` API and returns its audio response. Provider errors are returned without exposing credentials or local paths.
+
+Configure `JULIETTE_TTS_BASE_URL` with the TTS-WebUI host (for example `http://tts-webui:7778`), and optionally `JULIETTE_TTS_API_KEY` if the provider API is protected. The engine does not install or host TTS-WebUI itself.
+
+To produce converted speech, send the returned WAV audio to `POST /v1/rvc/convert` as a second request. This keeps model activation, pitch controls, retrieval validation, and RVC readiness checks inside Juliette RVC Engine. The TTS endpoint does not bypass the engine's RVC catalog.
+
 ## Convert
 
 `POST /v1/rvc/convert`
