@@ -56,11 +56,12 @@ Authenticated with `X-API-Key`. JSON body:
 {
   "model": "hexgrad/Kokoro-82M",
   "voice": "af_heart",
-  "input": "Hello from Juliette."
+  "input": "Hello from Juliette.",
+  "response_format": "wav"
 }
 ```
 
-The `model` and `voice` values must match models and voices installed in TTS-WebUI. The endpoint proxies the request to TTS-WebUI's OpenAI-compatible `/v1/audio/speech` API and returns its audio response. Provider errors are returned without exposing credentials or local paths.
+The `model` and `voice` values must match models and voices installed in TTS-WebUI. `response_format` accepts `wav` or `mp3` and defaults to `wav`; WAV is the recommended choice before RVC conversion. The endpoint proxies the request to TTS-WebUI's OpenAI-compatible `/v1/audio/speech` API and returns its audio response. Provider errors are returned without exposing credentials or local paths.
 
 Configure `JULIETTE_TTS_BASE_URL` with the TTS-WebUI host (for example `http://tts-webui:7778`), and optionally `JULIETTE_TTS_API_KEY` if the provider API is protected. The engine does not install or host TTS-WebUI itself.
 
