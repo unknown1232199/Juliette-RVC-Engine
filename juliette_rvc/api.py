@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
+from typing import Literal
 from fastapi.responses import Response
 
 from .backend import AudioCppBackend
@@ -35,6 +36,7 @@ class SpeechRequest(BaseModel):
     model: str = Field(min_length=1, max_length=200)
     voice: str = Field(min_length=1, max_length=200)
     input: str = Field(min_length=1, max_length=10000)
+    response_format: Literal["wav", "mp3"] = "wav"
 
 
 def create_app(settings: Settings | None = None, backend=None, catalog=None) -> FastAPI:
@@ -113,6 +115,7 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
                 model=request.model,
                 voice=request.voice,
                 text=request.input,
+                response_format=request.response_format,
             )
         except TTSProviderError as exc:
             status_code = 504 if "timed out" in str(exc) else 503
