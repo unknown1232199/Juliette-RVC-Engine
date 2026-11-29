@@ -70,6 +70,16 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
     app.state.settings = settings
     app.state.queue = queue
 
+    @app.get("/")
+    async def service_info():
+        return {
+            "service": "Juliette RVC Engine",
+            "status": "running",
+            "deployment_probe": "obiente-github-sync-2026-11-29",
+            "api_docs": "/docs",
+            "health": "/health",
+        }
+
     async def require_api_key(x_api_key: str | None = Header(default=None)):
         if not settings.api_key:
             raise HTTPException(status_code=503, detail="API key is not configured")
