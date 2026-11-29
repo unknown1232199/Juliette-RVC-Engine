@@ -21,6 +21,9 @@ class Settings:
     rvc_backend: str = "audiocpp"
     applio_root: Path = Path("/opt/Applio")
     applio_python: str = ""
+    tts_base_url: str = ""
+    tts_api_key: str = ""
+    tts_timeout_seconds: int = 180
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -44,4 +47,7 @@ class Settings:
             max_import_files=int(os.getenv("MAX_IMPORT_FILES", "100")),
             tls_certfile=os.getenv("TLS_CERTFILE") or None,
             tls_keyfile=os.getenv("TLS_KEYFILE") or None,
+            tts_base_url=os.getenv("JULIETTE_TTS_BASE_URL", "").rstrip("/"),
+            tts_api_key=os.getenv("JULIETTE_TTS_API_KEY", ""),
+            tts_timeout_seconds=int(os.getenv("JULIETTE_TTS_TIMEOUT_SECONDS", "180")),
         )

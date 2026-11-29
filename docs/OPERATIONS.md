@@ -16,6 +16,9 @@
 | `MAX_IMPORT_TOTAL_BYTES` | 8 GiB | Total Drive import limit |
 | `MAX_IMPORT_FILES` | 100 | Maximum downloaded files |
 | `TLS_CERTFILE`, `TLS_KEYFILE` | unset | Optional direct TLS certificate/key |
+| `JULIETTE_TTS_BASE_URL` | empty | Optional TTS-WebUI host, such as `http://tts-webui:7778` |
+| `JULIETTE_TTS_API_KEY` | empty | Optional Bearer key configured in the TTS-WebUI OpenAI TTS API extension |
+| `JULIETTE_TTS_TIMEOUT_SECONDS` | 180 | TTS request timeout |
 
 Use a strong randomly generated API key. Keep the data directory on persistent storage with restrictive filesystem permissions.
 
