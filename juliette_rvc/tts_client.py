@@ -15,6 +15,7 @@ async def generate_speech(
     model: str,
     voice: str,
     text: str,
+    response_format: str = "wav",
 ) -> tuple[bytes, str]:
     if not settings.tts_base_url:
         raise TTSProviderError("TTS-WebUI is not configured")
@@ -34,7 +35,7 @@ async def generate_speech(
             response = await client.post(
                 endpoint,
                 headers=headers,
-                json={"model": model, "voice": voice, "input": text},
+                json={"model": model, "voice": voice, "input": text, "response_format": response_format},
             )
             response.raise_for_status()
     except httpx.TimeoutException as exc:
