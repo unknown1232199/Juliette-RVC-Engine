@@ -7,6 +7,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 from fastapi.responses import Response
 
 from .backend import AudioCppBackend
@@ -17,6 +18,7 @@ from .importer import DriveImporter
 from .huggingface_importer import HuggingFaceImporter
 from .queue import ConversionQueue
 from .validation import sha256_file, validate_wav
+from .tts_client import TTSProviderError, generate_speech
 
 
 def _public_model_record(model: dict) -> dict:
@@ -27,6 +29,12 @@ def _public_model_record(model: dict) -> dict:
         "backend_compatibility", "verification", "checkpoint_inspection",
     )
     return {key: model[key] for key in fields if key in model}
+
+
+class SpeechRequest(BaseModel):
+    model: str = Field(min_length=1, max_length=200)
+    voice: str = Field(min_length=1, max_length=200)
+    input: str = Field(min_length=1, max_length=10000)
 
 
 def create_app(settings: Settings | None = None, backend=None, catalog=None) -> FastAPI:
@@ -88,6 +96,35 @@ def create_app(settings: Settings | None = None, backend=None, catalog=None) -> 
             "backend": backend_label,
             "checks": checks,
         }
+
+    @app.get("/v1/tts/status", dependencies=[Depends(require_api_key)])
+    async def tts_status():
+        return {
+            "provider": "tts-webui",
+            "configured": bool(settings.tts_base_url),
+            "api_key_configured": bool(settings.tts_api_key),
+        }
+
+    @app.post("/v1/tts/speech", dependencies=[Depends(require_api_key)])
+    async def tts_speech(request: SpeechRequest):
+        try:
+            audio, media_type = await generate_speech(
+                settings,
+                model=request.model,
+                voice=request.voice,
+                text=request.input,
+            )
+        except TTSProviderError as exc:
+            status_code = 504 if "timed out" in str(exc) else 503
+            if "HTTP " in str(exc):
+                status_code = 502
+            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+        extension = "wav" if media_type == "audio/wav" else "mp3"
+        return Response(
+            content=audio,
+            media_type=media_type,
+            headers={"Content-Disposition": f"attachment; filename=speech.{extension}"},
+        )
 
     @app.get("/v1/models", dependencies=[Depends(require_api_key)])
     async def models():
